@@ -94,6 +94,16 @@ Find your files in `outputs/mcp/<run_name>/` inside the project folder.
 The final report lists any failed or skipped steps. Check the previews and the
 report to see what the run produced.
 
+## Local conda environment
+
+A project-local conda environment and toolchain are configured on this machine:
+
+- `conda activate procedura` (Python 3.12, Pillow), or `source scripts/activate-procedura.sh`
+- Bun, OpenSCAD (Manifold) and Blender live under `.procedura/` inside this repo
+- MCP setup only writes project-local config (`.mcp.json`, `.claude/`, `.codex/`), not global agent settings
+
+See [docs/usage-cn.md](docs/usage-cn.md) for the full guide (Chinese).
+
 ## Good to know
 
 - **Physics checks need Isaac Sim.** Install it separately. If it is missing,
