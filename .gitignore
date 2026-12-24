@@ -24,3 +24,7 @@ __pycache__/
 .claude/settings.local.json
 .claude/skills/procedura/
 *.procedura-tmp
+
+# bench local data / outputs
+bench/data/
+bench/outputs/
