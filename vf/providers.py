@@ -344,6 +344,8 @@ class V739XProvider(FieldProvider):
         model.eval()
         model.requires_grad_(False)
 
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
         surface = encoder_surface(
             sample,
             model.config.pc_size,
