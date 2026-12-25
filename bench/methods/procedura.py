@@ -326,6 +326,8 @@ class ProceduraMethod(Method):
                 new_command += ["--vf-python", str(options["vf_python"])]
             if options.get("vf_device"):
                 new_command += ["--vf-device", str(options["vf_device"])]
+            if options.get("vf_dual_confirm"):
+                new_command += ["--vf-dual-confirm"]
         seed_draft_dir = options.get("seed_draft_dir")
         if seed_draft_dir:
             instance_name = str(manifest.get("instance") or case_dir.name)

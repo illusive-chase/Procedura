@@ -61,7 +61,7 @@ import { writeFinalOutputs, DEFAULT_REFINE_STEPS } from "./refine.ts";
 import type { RefineOpts, RefineResult } from "./refine.ts";
 import { timeStage } from "./stage-timer.ts";
 import { createStageEmitter } from "../trajectory/emitter.ts";
-import { runVfDiagnosis } from "../vf/diagnose.ts";
+import { runVfDiagnosis, type VfDiagnosisResult, type VfPartResidual } from "../vf/diagnose.ts";
 
 const DIAGNOSE_PROMPT_PATH = fileURLToPath(new URL("./diagnose-prompt.md", import.meta.url));
 const PATCH_PROMPT_PATH = fileURLToPath(new URL("./refine-patch-prompt.md", import.meta.url));
@@ -150,6 +150,157 @@ const FENCE = "`".repeat(3);
  */
 export function hasHighIssue(diagnosis: string): boolean {
   return /^[ \t]*(?:\d+[.)]|[-*])?[ \t]*\[HIGH\]/im.test(diagnosis);
+}
+
+export interface ParsedDiagnosisIssue {
+  /** 1-based position in the diagnosis issue list. */
+  index: number;
+  severity: "HIGH" | "MED" | "LOW";
+  /** Module names explicitly cited inside `[modules: ...]`, empty if absent or `(new:...)`. */
+  modules: string[];
+  /** True when the entry asks to add a missing module via `(new:...)`. */
+  isNewModule: boolean;
+  /** True when the entry includes a concrete, non-empty `FIX:` instruction. */
+  hasActionableFix: boolean;
+  /** Complete text of this issue entry (including any wrapped continuation lines). */
+  raw: string;
+}
+
+export interface DualConfirmModuleRecord {
+  edits: number;
+  lastPreEditResidual: number;
+}
+
+export interface DualConfirmMatch {
+  issue: ParsedDiagnosisIssue;
+  /** Top-level SCAD modules confirmed by BOTH VF `[HIGH]` top_faults and this Critic `[MED]` issue. */
+  confirmedModules: string[];
+  /** Corresponding VF fault entries, sorted by `mean_residual` descending. */
+  vfFaults: VfPartResidual[];
+}
+
+const ISSUE_START_RE = /^[ \t]*(?:\d+[.)]|[-*])?[ \t]*\[(HIGH|MED|LOW)\]\s*/i;
+const NOOP_FIX_RE = /^(?:none|n\/a|na|no\s*change|nochange|nothing|nil)\.?$/i;
+
+/**
+ * Parse structured Critic diagnosis lines into issue entries while preserving
+ * explicit `[modules: ...]` attribution and actionable `FIX:` presence.
+ */
+export function parseDiagnosisIssues(diagnosis: string): ParsedDiagnosisIssue[] {
+  const entries: { severity: "HIGH" | "MED" | "LOW"; lines: string[] }[] = [];
+  let current: { severity: "HIGH" | "MED" | "LOW"; lines: string[] } | null = null;
+
+  for (const line of diagnosis.split(/\r?\n/)) {
+    const start = ISSUE_START_RE.exec(line);
+    if (start) {
+      if (current) entries.push(current);
+      current = {
+        severity: start[1]!.toUpperCase() as "HIGH" | "MED" | "LOW",
+        lines: [line.trim()],
+      };
+      continue;
+    }
+    if (!current) continue;
+    const trimmed = line.trim();
+    if (!trimmed || /^(?:SUMMARY|ISSUES)\s*:/i.test(trimmed)) {
+      entries.push(current);
+      current = null;
+      continue;
+    }
+    current.lines.push(trimmed);
+  }
+  if (current) entries.push(current);
+
+  return entries.map((entry, idx) => {
+    const raw = entry.lines.join(" ");
+    const modTag = /\[modules:\s*([^\]]+)\]/i.exec(raw);
+    const modBody = modTag ? modTag[1]!.trim() : "";
+    const isNewModule = /\(\s*new\s*:/i.test(modBody);
+    const modules: string[] = [];
+    if (modBody && !isNewModule) {
+      // Never treat `attach_to: <neighbour>` metadata as a faulted module.
+      const beforeAttach = modBody.split(/\battach_to\s*:/i)[0] ?? modBody;
+      const seen = new Set<string>();
+      for (const m of beforeAttach.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+        const name = m[1]!;
+        if (!seen.has(name)) {
+          seen.add(name);
+          modules.push(name);
+        }
+      }
+    }
+    const fixMatch = /\bFIX:\s*(.+)$/is.exec(raw);
+    const fixText = fixMatch ? fixMatch[1]!.trim() : "";
+    const hasActionableFix = Boolean(fixText) && !NOOP_FIX_RE.test(fixText);
+    return {
+      index: idx + 1,
+      severity: entry.severity,
+      modules,
+      isNewModule,
+      hasActionableFix,
+      raw,
+    };
+  });
+}
+
+/** Default per-module ceiling for dual-confirmed `[MED]` edits (prevents oscillation / max-steps overrun). */
+const DUAL_CONFIRM_MAX_EDITS_PER_MODULE = 2;
+/** Minimum relative VF `mean_residual` drop required to authorise a 2nd dual-confirmed edit on the same module. */
+const DUAL_CONFIRM_MIN_IMPROVEMENT_FRAC = 0.10;
+
+/**
+ * Step 4B Dual-Confirmed VF + Critic Gate:
+ * Returns Critic `[MED]` issues that carry an explicit actionable `FIX:` and
+ * explicitly attribute an existing top-level module which VF ALSO flagged as a
+ * high-confidence `[HIGH]` Top-K fault (never when VF abstained/skipped, never
+ * for `(new:...)` additions, and never repeating a module that failed to improve).
+ */
+export function findVfDualConfirmedIssues(opts: {
+  diagnosis: string;
+  vfResult: VfDiagnosisResult | null;
+  knownModules: readonly string[];
+  dualConfirmHistory?: ReadonlyMap<string, DualConfirmModuleRecord>;
+  maxEditsPerModule?: number;
+  minImprovementFrac?: number;
+}): DualConfirmMatch[] {
+  const {
+    diagnosis,
+    vfResult,
+    knownModules,
+    dualConfirmHistory,
+    maxEditsPerModule = DUAL_CONFIRM_MAX_EDITS_PER_MODULE,
+    minImprovementFrac = DUAL_CONFIRM_MIN_IMPROVEMENT_FRAC,
+  } = opts;
+
+  if (!vfResult || vfResult.status !== "ok" || vfResult.abstained || !vfResult.injected) {
+    return [];
+  }
+  const knownSet = new Set(knownModules);
+  const eligibleVfFaults = new Map<string, VfPartResidual>();
+  for (const fault of vfResult.top_faults ?? []) {
+    if (fault.severity !== "high" || !knownSet.has(fault.module)) continue;
+    const prev = dualConfirmHistory?.get(fault.module);
+    if (prev) {
+      if (prev.edits >= maxEditsPerModule) continue;
+      const denom = Math.max(prev.lastPreEditResidual, 1e-6);
+      const relDrop = (prev.lastPreEditResidual - fault.mean_residual) / denom;
+      if (relDrop < minImprovementFrac) continue;
+    }
+    eligibleVfFaults.set(fault.module, fault);
+  }
+  if (eligibleVfFaults.size === 0) return [];
+
+  const matches: DualConfirmMatch[] = [];
+  for (const issue of parseDiagnosisIssues(diagnosis)) {
+    if (issue.severity !== "MED" || issue.isNewModule || !issue.hasActionableFix) continue;
+    const confirmed = issue.modules.filter((m) => eligibleVfFaults.has(m));
+    if (confirmed.length === 0) continue;
+    const vfFaults = confirmed
+      .map((m) => eligibleVfFaults.get(m)!)
+      .sort((a, b) => b.mean_residual - a.mean_residual);
+    matches.push({ issue, confirmedModules: confirmed, vfFaults });
+  }
+  return matches;
 }
 
 /**
@@ -288,7 +439,8 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
   log(`  max-cycles:    ${maxCycles}`);
   log(`  refine-steps:  ${state.refineStepsDir}`);
   if (opts.vf) {
-    log(`  vf-diagnose:   provider=${opts.vf.provider} target=${opts.vf.target} (read-only Critic hint)`);
+    const vfMode = opts.vf.dualConfirmMed ? "dual-confirm MED gate" : "read-only Critic hint";
+    log(`  vf-diagnose:   provider=${opts.vf.provider} target=${opts.vf.target} (${vfMode})`);
   }
   log(``);
 
@@ -308,6 +460,8 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
   let summary = "(no summary)";
   let accepted = 0;
   let llmCalls = 0;
+  /** Per-module history of accepted dual-confirmed `[MED]` edits for convergence & loop protection. */
+  const dualConfirmHistory = new Map<string, DualConfirmModuleRecord>();
 
   for (let cycle = 1; cycle <= maxCycles; cycle++) {
     if (opts.signal?.aborted) { verdict = "aborted"; break; }
@@ -360,9 +514,10 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
 
     // ── 1b. Optional read-only VF 3D diagnosis (Critic entry only) ────────
     let vfHintText = "";
+    let vfRes: VfDiagnosisResult | null = null;
     if (opts.vf && builtStl) {
       const vfOutPath = join(stepDir, "vf_diagnosis.json");
-      const vfRes = await timeStage("vf.diagnose", () => runVfDiagnosis({
+      vfRes = await timeStage("vf.diagnose", () => runVfDiagnosis({
         config: opts.vf!,
         partsMetaPath: join(viewsDir, "parts_color_meta.txt"),
         unionStlPath: builtStl!,
@@ -432,17 +587,58 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     summary = summaryLine.replace(/^\s*summary:\s*/i, "").trim();
     state.diagnosisHistory.push({ cycle, summary, raw: diagnosis });
     log(`  critic: ${summary.slice(0, 160)}`);
-    emit("refine.critic.finished", { cycle, hasHigh: hasHighIssue(diagnosis), summary: summary.slice(0, 240) });
 
-    if (!hasHighIssue(diagnosis)) {
-      log(`  no HIGH issues remain — finishing`);
+    const known = listTopLevelModules(state.scad);
+    const nativeHigh = hasHighIssue(diagnosis);
+    const dualConfirmed = (!nativeHigh && opts.vf?.dualConfirmMed)
+      ? findVfDualConfirmedIssues({
+          diagnosis,
+          vfResult: vfRes,
+          knownModules: known,
+          dualConfirmHistory,
+        })
+      : [];
+    const dualConfirmedModules = [...new Set(dualConfirmed.flatMap((m) => m.confirmedModules))];
+    const triggerMode: "critic_high" | "vf_dual_confirm" | "none" =
+      nativeHigh ? "critic_high" : (dualConfirmed.length > 0 ? "vf_dual_confirm" : "none");
+
+    emit("refine.critic.finished", {
+      cycle,
+      hasHigh: nativeHigh,
+      dualConfirmed: dualConfirmed.length > 0,
+      dualConfirmedModules,
+      triggerMode,
+      summary: summary.slice(0, 240),
+    });
+
+    if (triggerMode === "none") {
+      if (opts.vf?.dualConfirmMed && vfRes?.injected && !vfRes.abstained) {
+        log(`  no HIGH issues and no eligible VF+Critic dual-confirmed MED issues — finishing`);
+      } else {
+        log(`  no HIGH issues remain — finishing`);
+      }
       verdict = "ok";
       break;
     }
 
+    if (triggerMode === "vf_dual_confirm") {
+      log(
+        `  vf dual-confirm gate TRIGGERED on [${dualConfirmedModules.join(", ")}] ` +
+        `(${dualConfirmed.length} MED issue(s) intersected VF [HIGH] top faults)`,
+      );
+    }
+
     // ── 3. Measure what the critic flagged. ───────────────────────────────
-    const known = listTopLevelModules(state.scad);
-    const flagged = flaggedModules(diagnosis, known).slice(0, 8);
+    const allFlagged = flaggedModules(diagnosis, known);
+    const flagged = triggerMode === "vf_dual_confirm"
+      ? [
+          ...new Set([
+            ...dualConfirmedModules,
+            ...dualConfirmed.flatMap((m) => m.issue.modules.filter((n) => known.includes(n))),
+            ...allFlagged,
+          ]),
+        ].slice(0, 8)
+      : allFlagged.slice(0, 8);
     const measurements = await timeStage("openscad.measure",
       () => measureModules(state.scad, flagged, join(stepDir, "measure")));
     if (flagged.length) log(`  measured: ${flagged.join(", ")}`);
@@ -450,10 +646,32 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     // ── 4. Patch, with repair attempts for parse/compile failures. ────────
     const scadBefore = state.scad;
     const facetsBefore = countFacets(builtStl);
-    const removalWanted = diagnosisAsksForRemoval(diagnosis);
+    // Never relax the facet regression floor during a dual-confirmed MED pass.
+    const removalWanted = triggerMode === "critic_high" && diagnosisAsksForRemoval(diagnosis);
     if (removalWanted) {
       log(`  diagnosis asks for geometry REMOVAL — facet floor relaxed to ` +
           `${(REMOVAL_FACET_RATIO * 100).toFixed(0)}% for this cycle`);
+    }
+    const dualConfirmFocusText = triggerMode === "vf_dual_confirm"
+      ? (
+          "=== DUAL-CONFIRMED 3D VF + REVIEWER FOCUS ===\n" +
+          "No [HIGH] issue was emitted, but the independent 3D target-shape vector field ([HIGH] 3D deviation) " +
+          "and the reviewer ([MED] with concrete FIX) BOTH confirmed geometric discrepancies on:\n" +
+          dualConfirmed.map((m) => {
+            const vfNote = m.vfFaults
+              .map((f) => `${f.module}: mean_3d=${f.mean_residual.toFixed(4)} (~${f.rel_span_pct.toFixed(2)}% span)`)
+              .join(", ");
+            return `- Issue #${m.issue.index} [${m.confirmedModules.join(", ")}] (VF: ${vfNote})`;
+          }).join("\n") +
+          "\n\nFix ONLY the highest-priority dual-confirmed [MED] issue above (one issue per cycle). " +
+          "Do NOT edit unconfirmed [MED]/[LOW] modules, do NOT emit ADD blocks, and preserve all existing detail " +
+          "and part-to-part overlaps. Emit only the patch blocks."
+        )
+      : "";
+    const dualConfirmedSet = new Set(dualConfirmedModules);
+    const vfResidualByModule = new Map<string, number>();
+    for (const m of dualConfirmed) {
+      for (const f of m.vfFaults) vfResidualByModule.set(f.module, f.mean_residual);
     }
     let landed = false;
     let repairNote = "";
@@ -500,7 +718,7 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
         kind: "text",
         text:
           (repairNote ? `=== YOUR PREVIOUS ATTEMPT FAILED — FIX IT ===\n${repairNote}\n\n` : "") +
-          "Fix the highest-severity issue. Emit only the patch blocks.",
+          (dualConfirmFocusText || "Fix the highest-severity issue. Emit only the patch blocks."),
       });
 
       let raw: string;
@@ -547,6 +765,27 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
           "Emit at least one block, in exactly that format.");
         log(`  [patch ${attempt}] unparseable — re-prompting`);
         continue;
+      }
+
+      if (triggerMode === "vf_dual_confirm") {
+        if (parsed.blocks.some((b) => b.kind === "add")) {
+          reject(
+            "Dual-confirmed VF+Critic refine passes only repair existing confirmed modules; " +
+            `do not emit ADD blocks. Edit existing confirmed module(s): ${dualConfirmedModules.join(", ")}.`,
+          );
+          log(`  [patch ${attempt}] rejected ADD block in dual-confirm pass — re-prompting`);
+          if (repeatedRejection) { log(`  [patch ${attempt}] same rejection as the last attempt — not re-prompting`); break; }
+          continue;
+        }
+        if (!parsed.blocks.some((b) => dualConfirmedSet.has(b.name))) {
+          reject(
+            `None of your patch blocks touched a dual-confirmed VF+Critic module (${dualConfirmedModules.join(", ")}). ` +
+            "Focus your edit on one of the dual-confirmed [MED] issues above.",
+          );
+          log(`  [patch ${attempt}] missed dual-confirmed module(s) — re-prompting`);
+          if (repeatedRejection) { log(`  [patch ${attempt}] same rejection as the last attempt — not re-prompting`); break; }
+          continue;
+        }
       }
 
       const applied = applyPatch(scadBefore, parsed);
@@ -606,17 +845,32 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
       state.completedEdits += 1;
       accepted += 1;
       landed = true;
+      if (triggerMode === "vf_dual_confirm") {
+        const touchedConfirmed = [...new Set(parsed.blocks.map((b) => b.name).filter((n) => dualConfirmedSet.has(n)))];
+        for (const mod of touchedConfirmed) {
+          const prev = dualConfirmHistory.get(mod);
+          const preResidual = vfResidualByModule.get(mod) ?? prev?.lastPreEditResidual ?? 0;
+          dualConfirmHistory.set(mod, {
+            edits: (prev?.edits ?? 0) + 1,
+            lastPreEditResidual: preResidual,
+          });
+        }
+      }
       writeFileSync(join(stepDir, "scad.scad"), applied.scad, "utf8");
       writeFileSync(join(stepDir, "summary.json"), JSON.stringify({
         cycle, accepted: true, touched: applied.touched,
+        trigger: triggerMode,
+        ...(triggerMode === "vf_dual_confirm" ? { dualConfirmedModules } : {}),
         reason: parsed.reason, attempt,
         facets: { before: facetsBefore, after: facetsAfter },
       }, null, 2), "utf8");
       emit("refine.patch.accepted", {
         cycle, attempt, touched: applied.touched,
+        trigger: triggerMode,
+        ...(triggerMode === "vf_dual_confirm" ? { dualConfirmedModules } : {}),
         facetsBefore, facetsAfter,
       });
-      log(`  [patch ${attempt}] ACCEPTED — ${applied.touched.join(", ")}`);
+      log(`  [patch ${attempt}] ACCEPTED (${triggerMode}) — ${applied.touched.join(", ")}`);
       if (parsed.reason) log(`      reason: ${parsed.reason.replace(/^reason:\s*/i, "").slice(0, 200)}`);
       break;
     }

@@ -235,7 +235,7 @@ def new(a):
         options["paint"] = False
     if a.no_assembly:
         options["assembly"] = False
-    if a.vf_provider or a.vf_target:
+    if a.vf_provider or a.vf_target or a.vf_dual_confirm:
         if not (a.vf_provider and a.vf_target):
             fail("--vf-provider and --vf-target must be provided together.")
         vf_cfg = {"provider": a.vf_provider, "target": a.vf_target}
@@ -245,6 +245,8 @@ def new(a):
             vf_cfg["device"] = a.vf_device
         if a.vf_manifest:
             vf_cfg["manifestPath"] = a.vf_manifest
+        if a.vf_dual_confirm:
+            vf_cfg["dualConfirmMed"] = True
         options["vf"] = vf_cfg
     seed_src = Path(a.seed_draft_from).expanduser().resolve() if a.seed_draft_from else None
     if seed_src is not None:
@@ -614,6 +616,7 @@ def main(argv=None):
     n.add_argument("--vf-python", default=None, help="Python executable override for VF subprocess")
     n.add_argument("--vf-device", default=None, help="Device override for VF provider (auto, cuda:N, cpu)")
     n.add_argument("--vf-manifest", default=None, help="Manifest JSON mapping short_id -> curve739_name")
+    n.add_argument("--vf-dual-confirm", action="store_true", help="Enable Step 4B VF [HIGH] + Critic [MED] dual-confirmed Patch gate")
     n.add_argument("--seed-draft-from", default=None, help="Seed frozen Phase 1 draft artifacts from a completed run dir for paired Refine A/B")
     n.set_defaults(func=new)
     s = sub.add_parser("status"); s.add_argument("--log", action="store_true"); s.set_defaults(func=status)

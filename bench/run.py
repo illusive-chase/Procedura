@@ -66,6 +66,8 @@ def run_identity(
                 if options.get("vf_target_manifest")
                 else None
             )
+            if options.get("vf_dual_confirm"):
+                ident["vf_dual_confirm"] = True
         if options.get("seed_draft_dir"):
             ident["seed_draft_dir"] = str(Path(options["seed_draft_dir"]).expanduser().resolve())
     elif method_name == "blender-python":
@@ -331,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Python executable override for VF subprocess (default: mvs env for v739_x)")
     parser.add_argument("--vf-device", default=None,
                         help="Device override for VF provider (auto, cuda:N, cpu)")
+    parser.add_argument("--vf-dual-confirm", action="store_true",
+                        help="enable Step 4B VF [HIGH] + Critic [MED] dual-confirmed Patch gate")
     parser.add_argument("--seed-draft-dir", type=Path, default=None,
                         help="seed frozen Phase 1 draft.scad from an existing bench method output dir for paired Refine A/B")
     parser.add_argument("--export-viz", action="store_true",
@@ -373,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
         options["vf_python"] = args.vf_python
     if args.vf_device:
         options["vf_device"] = args.vf_device
+    if args.vf_dual_confirm:
+        if not args.vf_provider:
+            raise SystemExit("--vf-dual-confirm requires --vf-provider")
+        options["vf_dual_confirm"] = True
     if args.seed_draft_dir is not None:
         options["seed_draft_dir"] = str(args.seed_draft_dir.expanduser().resolve())
     if args.export_viz:

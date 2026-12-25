@@ -616,8 +616,15 @@ class BenchHardeningRegressionTests(unittest.TestCase):
             "procedura", "Single-view", "wo_texture",
             {"cli": "codex", "model": "gpt-6.2-astra", "vf_provider": "v739_x", "seed_draft_dir": "/tmp/base"},
         )
+        vf_dual_id = bench_run.run_identity(
+            "procedura", "Single-view", "wo_texture",
+            {"cli": "codex", "model": "gpt-6.2-astra", "vf_provider": "v739_x", "vf_dual_confirm": True, "seed_draft_dir": "/tmp/base"},
+        )
         self.assertNotEqual(base, vf_id)
+        self.assertNotEqual(vf_id, vf_dual_id)
         self.assertEqual(vf_id["vf_provider"], "v739_x")
+        self.assertNotIn("vf_dual_confirm", vf_id)
+        self.assertTrue(vf_dual_id["vf_dual_confirm"])
 
 
 if __name__ == "__main__":

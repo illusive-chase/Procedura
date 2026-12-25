@@ -31,6 +31,13 @@ export interface VfDiagnoseConfig {
   manifestPath?: string;
   /** Subprocess timeout in milliseconds (default 180000). */
   timeoutMs?: number;
+  /**
+   * Step 4B opt-in gate: allow triggering a Direct Refine patch without a native
+   * Critic `[HIGH]` tag when and only when high-confidence VF `[HIGH]` Top-K
+   * faults intersect with Critic `[MED]` issues carrying an actionable `FIX:`.
+   * Default false (strict Step 4A read-only Critic hint).
+   */
+  dualConfirmMed?: boolean;
 }
 
 export interface VfPartResidual {

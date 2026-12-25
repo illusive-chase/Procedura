@@ -165,16 +165,24 @@ class WorkflowTests(unittest.TestCase):
         run = self.new(
             "--vf-provider", "oracle_mesh",
             "--vf-target", str(seed_dir / "draft.obj"),
+            "--vf-dual-confirm",
             "--seed-draft-from", str(seed_dir),
         )
         spec = cx.validate_inputs(run)
         self.assertEqual(spec["options"]["vf"]["provider"], "oracle_mesh")
+        self.assertTrue(spec["options"]["vf"]["dualConfirmMed"])
         self.assertTrue(spec["seed_draft_sha256"])
         self.assertTrue((run / ".cx/checkpoint.json").is_file())
         self.assertTrue((run / "prompt.txt").is_file() or (run / "effective_text.txt").is_file())
         (run / "draft.scad").write_text("cube(999);\n")
         with self.assertRaisesRegex(ValueError, "Seeded draft.scad changed"):
             cx.validate_inputs(run)
+
+    def test_vf_dual_confirm_requires_vf_provider_and_target(self):
+        self.assertEqual(
+            self.invoke("new", "bad_vf", "--brief", "A box", "--text-only", "--vf-dual-confirm"),
+            1,
+        )
 
     def test_ambient_flags_and_injection_are_not_workflow_controls(self):
         spec = {"profile": cx.read(cx.PROFILE), "toolchain": {"openscad": "/scad", "blender": "/blender", "python": "/python/bin/python3"}}

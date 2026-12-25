@@ -56,6 +56,7 @@ interface Args {
   vfDevice?: string;
   vfMaxVram?: number;
   vfManifest?: string;
+  vfDualConfirm?: boolean;
   /** Run on local disk and sync at the end. Default "auto": on for a network output dir. */
   staging?: "auto" | "always" | "off";
 }
@@ -117,6 +118,7 @@ function parseArgs(argv: string[]): Args {
     if (a === "--vf-device")                  { args.vfDevice = argv[++i]!; continue; }
     if (a === "--vf-max-vram")                { args.vfMaxVram = Number(argv[++i]!); continue; }
     if (a === "--vf-manifest")                { args.vfManifest = argv[++i]!; continue; }
+    if (a === "--vf-dual-confirm")            { args.vfDualConfirm = true; continue; }
     if (a === "-h" || a === "--help")         { printHelpAndExit(); }
     console.error(`unknown flag: ${a}`);
     process.exit(2);
@@ -145,6 +147,10 @@ function parseArgs(argv: string[]): Args {
   }
   if ((args.vfProvider && !args.vfTarget) || (!args.vfProvider && args.vfTarget)) {
     console.error(`--vf-provider and --vf-target must be supplied together`);
+    process.exit(2);
+  }
+  if (args.vfDualConfirm && !args.vfProvider) {
+    console.error(`--vf-dual-confirm requires --vf-provider and --vf-target`);
     process.exit(2);
   }
   // No reference, and no way to make one. Rather than refuse, run text-only —
@@ -360,6 +366,7 @@ try {
       ...(args.vfDevice !== undefined ? { device: args.vfDevice } : {}),
       ...(args.vfMaxVram !== undefined ? { maxVramGib: args.vfMaxVram } : {}),
       ...(args.vfManifest !== undefined ? { manifestPath: args.vfManifest } : {}),
+      ...(args.vfDualConfirm ? { dualConfirmMed: true } : {}),
     },
   } : {}),
     redo: args.redo,
