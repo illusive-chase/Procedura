@@ -45,6 +45,10 @@ conda install -y $CF -n "$ENV_NAME" \
   'sysroot_linux-64=2.39' libgl libegl libglx libopengl libglu xorg-libx11 xorg-libxext mesalib \
   harfbuzz fontconfig freetype gmp krb5 libgpg-error >/dev/null
 "$E/bin/python" -m pip install --disable-pip-version-check -q -r "$REPO/mcp/requirements.txt"
+"$E/bin/python" -m pip install --disable-pip-version-check -q numpy scipy
+if [ -n "${PROCEDURA_OPEN3D_WHEEL:-}" ] && [ -f "$PROCEDURA_OPEN3D_WHEEL" ]; then
+  "$E/bin/python" -m pip install --disable-pip-version-check -q "$PROCEDURA_OPEN3D_WHEEL"
+fi
 
 log "2/6 Bun (project-local)"
 if [ ! -x "$BUN_INSTALL/bin/bun" ]; then

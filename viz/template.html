@@ -1,0 +1,1702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__TITLE__</title>
+<style>
+:root {
+  --bg: #eef1f6;
+  --panel: #ffffff;
+  --panel2: #f3f5f9;
+  --line: rgba(15,23,42,0.10);
+  --line2: rgba(15,23,42,0.18);
+  --ink: #0f172a;
+  --muted: #475569;
+  --faint: #64748b;
+  --accent: #0284c7;
+  --accent-bg: rgba(2,132,199,0.11);
+  --ok: #059669;
+  --warn: #d97706;
+  --err: #dc2626;
+  --purple: #7c3aed;
+  --hud-bg: rgba(255,255,255,0.86);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+body.dark {
+  --bg: #0c0f16;
+  --panel: #131824;
+  --panel2: #192131;
+  --line: rgba(255,255,255,0.09);
+  --line2: rgba(255,255,255,0.16);
+  --ink: #eef2f8;
+  --muted: #98a4b8;
+  --faint: #67748b;
+  --accent: #38bdf8;
+  --accent-bg: rgba(56,189,248,0.15);
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #f87171;
+  --purple: #a78bfa;
+  --hud-bg: rgba(15,20,30,0.82);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 13px; }
+button, select { font-family: inherit; color: inherit; }
+.app { display: grid; grid-template-rows: 52px 1fr 94px; height: 100vh; width: 100vw; }
+
+.topbar {
+  display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line); z-index: 12; overflow-x: auto;
+}
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex-shrink: 0; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #0284c7, #7c3aed); box-shadow: 0 0 10px rgba(2,132,199,0.45); flex-shrink: 0; }
+body.dark .brand-dot { background: linear-gradient(135deg, #38bdf8, #a78bfa); }
+.brand-title { font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.brand-sub { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.spacer { flex: 1; min-width: 8px; }
+.seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px; flex-shrink: 0; }
+.seg button {
+  border: 0; background: transparent; color: var(--muted); padding: 5px 9px; border-radius: 6px;
+  cursor: pointer; font-size: 12px; font-weight: 500; transition: all .15s; white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
+body.dark .seg button.active { color: #06121e; }
+.seg button.pbr-tab { color: var(--purple); font-weight: 600; }
+.seg button.pbr-tab.active { background: var(--purple); color: #fff; }
+.btn {
+  border: 1px solid var(--line); background: var(--panel2); color: var(--ink);
+  padding: 5px 9px; border-radius: 7px; cursor: pointer; font-size: 12px;
+  display: inline-flex; align-items: center; gap: 5px; transition: all .15s; white-space: nowrap; flex-shrink: 0;
+}
+.btn:hover { border-color: var(--line2); }
+.btn.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.btn.ghost-on { border-color: var(--err); background: rgba(220,38,38,0.12); color: var(--err); font-weight: 600; }
+
+.main { display: grid; grid-template-columns: 1fr 395px; min-height: 0; position: relative; }
+.main.wide { grid-template-columns: 1fr 0px; }
+.main.wide .sidebar { display: none; }
+.stage-wrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #cfd4dc; }
+body.dark .stage-wrap { background: #0c1018; }
+canvas#gl { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+canvas#gl:active { cursor: grabbing; }
+
+.hud-tl { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-width: 64%; z-index: 4; }
+.hud-card {
+  pointer-events: auto; background: var(--hud-bg); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+  box-shadow: 0 4px 18px rgba(15,23,42,0.08);
+}
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.pill.draft { background: rgba(2,132,199,0.14); color: #0369a1; }
+.pill.refine { background: rgba(217,119,6,0.15); color: #b45309; }
+.pill.paint { background: rgba(124,58,237,0.15); color: #6d28d9; }
+.pill.pbr-badge { background: rgba(5,150,105,0.14); color: #047857; font-family: var(--mono); font-size: 10.5px; }
+.pill.vf-badge { background: rgba(124,58,237,0.14); color: #6d28d9; font-family: var(--mono); font-size: 10.5px; }
+body.dark .pill.draft { background: rgba(56,189,248,0.18); color: #7dd3fc; }
+body.dark .pill.refine { background: rgba(251,191,36,0.18); color: #fcd34d; }
+body.dark .pill.paint { background: rgba(167,139,250,0.22); color: #c4b5fd; }
+body.dark .pill.pbr-badge { background: rgba(52,211,153,0.16); color: #6ee7b7; }
+body.dark .pill.vf-badge { background: rgba(167,139,250,0.22); color: #ddd6fe; }
+.hud-title { font-size: 14px; font-weight: 700; margin-top: 4px; }
+.hud-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+.hud-tr { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 5; }
+.hud-row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.cam-btn {
+  border: 1px solid var(--line); background: var(--hud-bg); backdrop-filter: blur(10px);
+  color: var(--muted); padding: 4px 8px; border-radius: 7px; font-size: 11.5px; cursor: pointer;
+}
+.cam-btn:hover, .cam-btn.active { color: var(--ink); border-color: var(--accent); background: var(--accent-bg); }
+
+.hud-bl { position: absolute; left: 14px; bottom: 14px; z-index: 4; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; }
+.ref-box {
+  pointer-events: auto; background: var(--hud-bg); backdrop-filter: blur(10px); border: 1px solid var(--line);
+  border-radius: 10px; padding: 6px; width: 132px; transition: width .2s, border-color .15s; cursor: pointer;
+  box-shadow: 0 4px 16px rgba(15,23,42,0.10);
+}
+.ref-box:hover { border-color: var(--accent); }
+.ref-box.big { width: 290px; }
+.ref-box.pbr-thumb { border-color: rgba(124,58,237,0.42); }
+.ref-box img { width: 100%; border-radius: 6px; display: block; }
+.ref-cap { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 4px; padding: 0 2px; gap: 4px; }
+.hint-box {
+  background: var(--hud-bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 9px; font-size: 11px; color: var(--muted); pointer-events: none;
+}
+
+.ab-overlay, .wall-overlay, .pbr-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; }
+.ab-overlay.show { display: grid; grid-template-columns: 1fr 1fr; }
+.ab-pane { position: relative; border-right: 1px solid var(--line2); }
+.ab-pane:last-child { border-right: 0; }
+.ab-bar {
+  position: absolute; top: 12px; left: 12px; pointer-events: auto; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  background: var(--hud-bg); backdrop-filter: blur(10px);
+  border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px;
+}
+.ab-bar select { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; max-width: 260px; }
+.ab-metrics {
+  position: absolute; left: 12px; bottom: 14px; pointer-events: auto;
+  background: var(--hud-bg); backdrop-filter: blur(10px); border: 1px solid var(--line);
+  border-radius: 9px; padding: 6px 10px; font-family: var(--mono); font-size: 11px; color: var(--ink);
+  display: none; gap: 10px; flex-wrap: wrap;
+}
+.ab-metrics.show { display: flex; }
+
+.wall-overlay.show { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+.wall-cell { position: relative; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.wall-tag {
+  position: absolute; left: 8px; top: 8px; pointer-events: auto; cursor: pointer;
+  background: var(--hud-bg); backdrop-filter: blur(8px); border: 1px solid var(--line);
+  border-radius: 7px; padding: 4px 8px; font-size: 11.5px; display: flex; align-items: center; gap: 6px;
+}
+.wall-tag:hover { border-color: var(--accent); }
+.wall-tag b { font-weight: 600; }
+.wall-tag span { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+
+.pbr-overlay.show { display: grid; grid-template-columns: 1fr 1fr; z-index: 6; }
+.pbr-left-hud { position: relative; pointer-events: none; border-right: 1px solid var(--line2); }
+.pbr-left-badge {
+  position: absolute; left: 14px; top: 14px; pointer-events: auto;
+  background: var(--hud-bg); backdrop-filter: blur(12px); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 12px; max-width: 90%;
+}
+.pbr-left-tip {
+  position: absolute; left: 14px; bottom: 14px; pointer-events: none;
+  background: var(--hud-bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 10px; font-size: 11px; color: var(--muted);
+}
+.pbr-right-pane {
+  pointer-events: auto; background: var(--panel); display: flex; flex-direction: column; min-height: 0;
+  border-left: 1px solid var(--line);
+}
+.pbr-right-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel2);
+}
+.pbr-stage {
+  flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #d6dbe2 0%, #aeb5c0 100%);
+  overflow: hidden; padding: 14px;
+}
+body.dark .pbr-stage { background: radial-gradient(circle at 50% 45%, #1d2536 0%, #0d111a 100%); }
+.wipe-wrap {
+  position: relative; width: min(100%, 74vh); aspect-ratio: 1 / 1; max-height: 100%;
+  border-radius: 12px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,0.22);
+  border: 1px solid var(--line2); user-select: none; cursor: zoom-in; background: #bfc5ce;
+}
+.wipe-wrap.wiping { cursor: ew-resize; }
+.wipe-wrap img.base-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wipe-top { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; }
+.wipe-wrap.wiping .wipe-top { display: block; }
+.wipe-top img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wipe-line {
+  position: absolute; top: 0; bottom: 0; width: 2px; background: #fff;
+  box-shadow: 0 0 10px rgba(0,0,0,0.5); pointer-events: none; display: none;
+}
+.wipe-wrap.wiping .wipe-line { display: block; }
+.wipe-knob {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  width: 34px; height: 34px; border-radius: 50%; background: rgba(15,23,42,0.84);
+  color: #fff; border: 2px solid #fff; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+}
+.wipe-label {
+  position: absolute; bottom: 10px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: rgba(15,23,42,0.75); color: #fff; backdrop-filter: blur(6px); pointer-events: none;
+}
+.wipe-label.l { left: 10px; }
+.wipe-label.r { right: 10px; display: none; }
+.wipe-wrap.wiping .wipe-label.r { display: block; }
+.pbr-thumbs {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel);
+}
+.pbr-thumb-btn {
+  border: 2px solid var(--line); border-radius: 8px; padding: 4px; background: var(--panel2);
+  cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all .15s;
+}
+.pbr-thumb-btn:hover { border-color: var(--line2); }
+.pbr-thumb-btn.active { border-color: var(--purple); background: rgba(124,58,237,0.10); }
+.pbr-thumb-btn img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 5px; display: block; }
+.pbr-thumb-btn span { font-size: 11px; color: var(--muted); font-weight: 600; }
+.pbr-thumb-btn.active span { color: var(--purple); }
+
+.sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+.side-tabs { display: flex; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 6px; }
+.side-tabs button {
+  flex: 1; border: 1px solid transparent; background: transparent; color: var(--muted);
+  padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 600;
+}
+.side-tabs button.active { background: var(--panel2); border-color: var(--line2); color: var(--ink); }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; }
+.sec { margin-bottom: 14px; }
+.sec-h { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 700; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; }
+.card { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; line-height: 1.55; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; }
+.kv .k { color: var(--faint); }
+.kv .v { font-family: var(--mono); color: var(--ink); text-align: right; }
+.side-pbr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.side-pbr-item {
+  border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel2);
+  cursor: pointer; transition: border-color .15s, transform .15s;
+}
+.side-pbr-item:hover { border-color: var(--purple); transform: translateY(-1px); }
+.side-pbr-item img { width: 100%; aspect-ratio: 1/1; object-fit: cover; display: block; }
+.side-pbr-item .cap { padding: 4px 7px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+.issue { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; margin-bottom: 8px; }
+.issue-top { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 5px; }
+.chip { font-size: 10.5px; font-family: var(--mono); padding: 1px 6px; border-radius: 5px; background: rgba(15,23,42,0.06); color: var(--muted); }
+body.dark .chip { background: rgba(255,255,255,0.08); }
+.chip.high { background: rgba(220,38,38,0.14); color: #b91c1c; font-weight: 700; }
+.chip.med { background: rgba(217,119,6,0.15); color: #b45309; font-weight: 700; }
+.chip.ok { background: rgba(5,150,105,0.14); color: #047857; font-weight: 700; }
+body.dark .chip.high { background: rgba(248,113,113,0.18); color: #fca5a5; }
+body.dark .chip.med { background: rgba(251,191,36,0.18); color: #fde68a; }
+body.dark .chip.ok { background: rgba(52,211,153,0.18); color: #6ee7b7; }
+.issue-fix { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
+.issue-fix b { color: var(--accent); }
+.vf-bar-wrap { width: 100%; height: 6px; background: rgba(15,23,42,0.08); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+body.dark .vf-bar-wrap { background: rgba(255,255,255,0.10); }
+.vf-bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f59e0b, #dc2626); }
+pre.code {
+  margin: 0; background: #1e293b; color: #e2e8f0; border: 1px solid var(--line);
+  border-radius: 9px; padding: 10px; font-family: var(--mono); font-size: 11px;
+  line-height: 1.5; white-space: pre-wrap; word-break: break-word; overflow-x: auto;
+}
+body.dark pre.code { background: #0a0d13; }
+
+.part-list { display: flex; flex-direction: column; gap: 4px; }
+.part-row {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid transparent; background: var(--panel2); cursor: pointer; transition: all .12s;
+}
+.part-row:hover { border-color: var(--line2); }
+.part-row.selected { border-color: var(--accent); background: var(--accent-bg); }
+.part-row.changed { border-color: rgba(217,119,6,0.55); }
+.swatch { width: 13px; height: 13px; border-radius: 4px; flex-shrink: 0; box-shadow: inset 0 0 0 1px rgba(15,23,42,0.22); }
+.part-name { font-family: var(--mono); font-size: 11.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-meta { font-family: var(--mono); font-size: 10px; color: var(--faint); white-space: nowrap; }
+
+.timeline {
+  background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px 10px;
+  display: flex; flex-direction: column; gap: 7px; z-index: 12;
+}
+.tl-controls { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; overflow-x: auto; }
+.tl-phase-jumps { display: flex; gap: 5px; margin-left: 6px; }
+.tl-track { display: grid; gap: 3px; align-items: stretch; height: 34px; }
+.tick {
+  border: 1px solid var(--line); background: var(--panel2); border-radius: 6px;
+  cursor: pointer; position: relative; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 2px; transition: all .12s; overflow: hidden; min-width: 0;
+}
+.tick:hover { border-color: var(--line2); transform: translateY(-1px); }
+.tick .bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+.tick.draft .bar { background: #0284c7; }
+.tick.refine .bar { background: #d97706; }
+.tick.paint .bar { background: #7c3aed; }
+.tick.rejected .bar { background: #dc2626; }
+.tick .num { font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.tick .lbl { font-size: 9px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tick.active { border-color: var(--accent); background: var(--accent-bg); }
+.tick.active .num, .tick.active .lbl { color: var(--ink); }
+
+.lightbox {
+  position: fixed; inset: 0; z-index: 80; background: rgba(8,12,20,0.88); backdrop-filter: blur(8px);
+  display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+}
+.lightbox.show { display: flex; }
+.lightbox img { max-width: 90vw; max-height: 82vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+.lightbox-cap { color: #e2e8f0; margin-top: 12px; font-family: var(--mono); font-size: 12.5px; }
+
+.loading-mask {
+  position: absolute; inset: 0; background: var(--bg); z-index: 60;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+}
+.spinner { width: 28px; height: 28px; border: 3px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: sp .7s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="loading-mask" id="loadingMask">
+  <div class="spinner"></div>
+  <div id="loadingText" style="color:var(--muted);font-family:var(--mono);font-size:12px;">正在加载 Studio HDRI PMREM、Embree AO 与 3D PBR 网格…</div>
+</div>
+
+<div class="lightbox" id="lightbox" title="点击任意处关闭">
+  <img id="lightboxImg" alt="Blender 渲染高清预览" />
+  <div class="lightbox-cap" id="lightboxCap"></div>
+</div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div class="brand-title">__TITLE__</div>
+      <div class="brand-sub">__SUBTITLE__</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="seg" id="layoutSeg">
+      <button class="active" data-mode="timeline">时间轴 3D</button>
+      <button class="pbr-tab" id="btnBlenderTab" data-mode="pbr">Blender PBR 对比</button>
+      <button data-mode="ab">A/B 双屏</button>
+      <button data-mode="wall">演进墙</button>
+    </div>
+    <div class="seg" id="shadeSeg">
+      <button class="active" data-shade="pbr" title="Cook-Torrance GGX + 清漆 + Studio HDRI IBL + Embree AO + PCF 阴影 + AgX">实时 PBR</button>
+      <button data-shade="legacy" title="旧版 Blinn-Phong 对比着色">旧版着色</button>
+      <button data-shade="clay">纯灰模</button>
+      <button data-shade="wire">线框</button>
+    </div>
+    <button class="btn" id="btnStudio" title="切换柔光摄影棚 / 深色展厅环境">深色展厅</button>
+    <button class="btn" id="btnFocusNew" title="淡化旧部件，仅高亮本步新增或修改部件">淡化旧部件</button>
+  </header>
+
+  <main class="main" id="mainGrid">
+    <div class="stage-wrap" id="stageWrap">
+      <canvas id="gl"></canvas>
+
+      <div class="hud-tl" id="hudTL">
+        <div class="hud-card">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill paint" id="hudPhase">—</span>
+            <span class="chip" id="hudCounter">1 / 1</span>
+            <span class="chip" id="hudTris">0 tris</span>
+            <span class="pill pbr-badge" id="hudEngine">GGX · Studio HDRI · AO · AgX</span>
+            <span class="pill vf-badge" id="hudVfBadge" style="display:none;">VF 3D 诊断</span>
+            <span class="chip ok" id="hudDelta" style="display:none;"></span>
+          </div>
+          <div class="hud-title" id="hudTitle">—</div>
+          <div class="hud-sub" id="hudSub">—</div>
+        </div>
+      </div>
+
+      <div class="hud-tr" id="hudTR">
+        <div class="hud-row">
+          <button class="cam-btn" data-cam="iso">等轴测</button>
+          <button class="cam-btn" data-cam="front">前视</button>
+          <button class="cam-btn" data-cam="right">右侧</button>
+          <button class="cam-btn" data-cam="left">左侧</button>
+          <button class="cam-btn" data-cam="top">顶视</button>
+          <button class="cam-btn" id="btnSpin">自动旋转</button>
+          <button class="cam-btn" id="btnResetCam">重置</button>
+        </div>
+        <div class="hud-row" id="diffTools" style="display:none;">
+          <button class="btn" id="btnZoomDiff">聚焦变更部件</button>
+          <button class="btn" id="btnGhost" style="display:none;">幽灵对比</button>
+        </div>
+      </div>
+
+      <div class="hud-bl" id="hudBL">
+        <div class="ref-box" id="refBox" style="display:none;" title="点击放大/缩小目标参考图">
+          <img id="refImg" alt="参考图" />
+          <div class="ref-cap"><span>目标参考图</span><span>缩放</span></div>
+        </div>
+        <div class="ref-box pbr-thumb" id="blenderQuickBox" style="display:none;" title="点击进入 Blender 实拍对照视图">
+          <img id="blenderQuickImg" alt="Blender 渲染终稿" />
+          <div class="ref-cap"><span id="blenderQuickLbl" style="color:var(--purple);font-weight:700;">Cycles PBR</span><span>对比 →</span></div>
+        </div>
+        <div class="hint-box">左键旋转 · 右键/Shift 平移 · 滚轮缩放 · ←/→ 切步 · Space 播放</div>
+      </div>
+
+      <div class="ab-overlay" id="abOverlay">
+        <div class="ab-pane">
+          <div class="ab-bar"><span class="chip" id="abBadgeA">视图 A</span><select id="selA"></select></div>
+          <div class="ab-metrics" id="abMetricsA"></div>
+        </div>
+        <div class="ab-pane">
+          <div class="ab-bar"><span class="chip" id="abBadgeB">视图 B</span><select id="selB"></select></div>
+          <div class="ab-metrics" id="abMetricsB"></div>
+        </div>
+      </div>
+
+      <div class="wall-overlay" id="wallOverlay"></div>
+
+      <div class="pbr-overlay" id="pbrOverlay">
+        <div class="pbr-left-hud">
+          <div class="pbr-left-badge">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="pill pbr-badge">实时 WebGL1 PBR</span>
+              <span class="chip" id="pbrLeftChip">终稿</span>
+              <span class="chip">自由拖拽旋转</span>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+              Cook-Torrance GGX + 清漆双瓣 + Studio HDRI PMREM + 38° 折角平滑 + Embree 多射线 AO + PCF 软阴影 + AgX
+            </div>
+          </div>
+          <div class="pbr-left-tip">左侧可 360° 自由旋转 · 切换右侧视角时左侧相机自动同步对齐</div>
+        </div>
+        <div class="pbr-right-pane">
+          <div class="pbr-right-bar">
+            <span class="pill paint" id="pbrRightTitle">Blender Cycles 离线终稿</span>
+            <span class="chip" id="pbrRightSpec">AgX</span>
+            <div class="spacer"></div>
+            <button class="btn" id="btnWipeRef" title="拖动卷帘对比 Blender 渲染与目标参考图">与参考图卷帘对比</button>
+            <button class="btn" id="btnZoomBlender">高清大图</button>
+          </div>
+          <div class="pbr-stage">
+            <div class="wipe-wrap" id="wipeWrap">
+              <img class="base-img" id="blenderMainImg" alt="Blender Render" />
+              <div class="wipe-top" id="wipeTop"><img id="wipeRefImg" alt="目标参考图" /></div>
+              <div class="wipe-line" id="wipeLine"><div class="wipe-knob">↔</div></div>
+              <div class="wipe-label l" id="wipeLabelL">Blender Cycles</div>
+              <div class="wipe-label r">目标参考图 (image.png)</div>
+            </div>
+          </div>
+          <div class="pbr-thumbs" id="pbrThumbs"></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="side-tabs" id="sideTabs">
+        <button class="active" data-tab="info">决策与诊断</button>
+        <button data-tab="code">代码 / Patch</button>
+        <button data-tab="parts">部件树 (<span id="partCountBadge">0</span>)</button>
+      </div>
+      <div class="side-body" id="sideBody"></div>
+    </aside>
+  </main>
+
+  <footer class="timeline">
+    <div class="tl-controls">
+      <button class="btn" id="btnPrev">← 上一步</button>
+      <button class="btn active" id="btnPlay">▶ 播放演进</button>
+      <button class="btn" id="btnNext">下一步 →</button>
+      <select id="selSpeed" class="btn" style="padding:4px 8px;">
+        <option value="1300">0.5×</option>
+        <option value="750" selected>1×</option>
+        <option value="350">2×</option>
+      </select>
+      <div class="tl-phase-jumps" id="tlJumps"></div>
+      <div class="spacer"></div>
+      <span id="tlMeta" style="font-family:var(--mono);font-size:11px;color:var(--faint);"></span>
+    </div>
+    <div class="tl-track" id="tlTrack"></div>
+  </footer>
+</div>
+
+<script id="meta-json" type="application/json">__META_JSON__</script>
+<script id="bin-b64" type="text/plain">__BIN_B64__</script>
+<script>
+(async function() {
+  "use strict";
+  const BOOT = __BOOTSTRAP_CFG__;
+  const SHADERS = __SHADERS_JS__;
+
+  async function gunzip(bytes) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("当前浏览器不支持 DecompressionStream('gzip')");
+    }
+    const ds = new DecompressionStream("gzip");
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return await new Response(stream).arrayBuffer();
+  }
+
+  let DATA, rawBuf;
+  try {
+    if (BOOT.mode === "external") {
+      const [mRes, bRes] = await Promise.all([fetch(BOOT.metaUrl), fetch(BOOT.binUrl)]);
+      if (!mRes.ok || !bRes.ok) throw new Error("无法加载外链资产（请使用 python3 -m viz serve 启动本地预览）");
+      DATA = await mRes.json();
+      const gzBytes = new Uint8Array(await bRes.arrayBuffer());
+      rawBuf = (gzBytes.length >= 2 && gzBytes[0] === 0x1f && gzBytes[1] === 0x8b)
+        ? await gunzip(gzBytes)
+        : gzBytes.buffer;
+    } else {
+      DATA = JSON.parse(document.getElementById("meta-json").textContent);
+      const b64 = document.getElementById("bin-b64").textContent.trim();
+      const binStr = atob(b64);
+      const gzBytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) gzBytes[i] = binStr.charCodeAt(i);
+      rawBuf = await gunzip(gzBytes);
+    }
+  } catch (err) {
+    document.getElementById("loadingText").textContent = "数据加载失败: " + err.message;
+    return;
+  }
+
+  const canvas = document.getElementById("gl");
+  const gl = canvas.getContext("webgl", { antialias: true, alpha: false, preserveDrawingBuffer: true })
+          || canvas.getContext("experimental-webgl", { antialias: true, alpha: false });
+  if (!gl) {
+    document.getElementById("loadingText").textContent = "当前环境不支持 WebGL";
+    return;
+  }
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function createProgram(vs, fs, attribs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    if (attribs) attribs.forEach(([idx, name]) => gl.bindAttribLocation(p, idx, name));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  const bgProg = createProgram(SHADERS.BG_VS, SHADERS.BG_FS, [[0, "aPos"]]);
+  const bgLoc = {
+    aPos: 0,
+    uTopCol: gl.getUniformLocation(bgProg, "uTopCol"),
+    uBotCol: gl.getUniformLocation(bgProg, "uBotCol"),
+    uVigStrength: gl.getUniformLocation(bgProg, "uVigStrength"),
+  };
+  const shadowProg = createProgram(SHADERS.SHADOW_VS, SHADERS.SHADOW_FS, [[0, "aPos"]]);
+  const shadowLoc = { aPos: 0, uLightMVP: gl.getUniformLocation(shadowProg, "uLightMVP") };
+  const floorProg = createProgram(SHADERS.FLOOR_VS, SHADERS.FLOOR_FS, [[0, "aPos"]]);
+  const floorLoc = {
+    aPos: 0,
+    uMVP: gl.getUniformLocation(floorProg, "uMVP"),
+    uLightVP: gl.getUniformLocation(floorProg, "uLightVP"),
+    uShadowTex: gl.getUniformLocation(floorProg, "uShadowTex"),
+    uFloorAOTex: gl.getUniformLocation(floorProg, "uFloorAOTex"),
+    uFloorAOExtent: gl.getUniformLocation(floorProg, "uFloorAOExtent"),
+    uFloorAOWeight: gl.getUniformLocation(floorProg, "uFloorAOWeight"),
+    uHasShadow: gl.getUniformLocation(floorProg, "uHasShadow"),
+    uShadowTexel: gl.getUniformLocation(floorProg, "uShadowTexel"),
+    uFloorCol: gl.getUniformLocation(floorProg, "uFloorCol"),
+    uTopCol: gl.getUniformLocation(floorProg, "uTopCol"),
+    uBotCol: gl.getUniformLocation(floorProg, "uBotCol"),
+    uVigStrength: gl.getUniformLocation(floorProg, "uVigStrength"),
+    uReflOpacity: gl.getUniformLocation(floorProg, "uReflOpacity"),
+    uCamPos: gl.getUniformLocation(floorProg, "uCamPos"),
+  };
+  const pbrProg = createProgram(SHADERS.PBR_VS, SHADERS.PBR_FS, [[0, "aPos"], [1, "aNorm"], [2, "aAOEdge"]]);
+  const pbrLoc = {
+    aPos: 0, aNorm: 1, aAOEdge: 2,
+    uMVP: gl.getUniformLocation(pbrProg, "uMVP"),
+    uLightVP: gl.getUniformLocation(pbrProg, "uLightVP"),
+    uMirrorFlag: gl.getUniformLocation(pbrProg, "uMirrorFlag"),
+    uFloorY: gl.getUniformLocation(pbrProg, "uFloorY"),
+    uEnvTex: gl.getUniformLocation(pbrProg, "uEnvTex"),
+    uShadowTex: gl.getUniformLocation(pbrProg, "uShadowTex"),
+    uHasShadow: gl.getUniformLocation(pbrProg, "uHasShadow"),
+    uShadowTexel: gl.getUniformLocation(pbrProg, "uShadowTexel"),
+    uCamPos: gl.getUniformLocation(pbrProg, "uCamPos"),
+    uColor: gl.getUniformLocation(pbrProg, "uColor"),
+    uEmissive: gl.getUniformLocation(pbrProg, "uEmissive"),
+    uRoughness: gl.getUniformLocation(pbrProg, "uRoughness"),
+    uMetalness: gl.getUniformLocation(pbrProg, "uMetalness"),
+    uClearcoat: gl.getUniformLocation(pbrProg, "uClearcoat"),
+    uWear: gl.getUniformLocation(pbrProg, "uWear"),
+    uDirt: gl.getUniformLocation(pbrProg, "uDirt"),
+    uMatType: gl.getUniformLocation(pbrProg, "uMatType"),
+    uAlpha: gl.getUniformLocation(pbrProg, "uAlpha"),
+    uHighlight: gl.getUniformLocation(pbrProg, "uHighlight"),
+    uStudioDark: gl.getUniformLocation(pbrProg, "uStudioDark"),
+    uFloorCol: gl.getUniformLocation(pbrProg, "uFloorCol"),
+    uVigStrength: gl.getUniformLocation(pbrProg, "uVigStrength"),
+  };
+  const legacyProg = createProgram(SHADERS.LEGACY_VS, SHADERS.LEGACY_FS, [[0, "aPos"], [1, "aNorm"]]);
+  const legacyLoc = {
+    aPos: 0, aNorm: 1,
+    uMVP: gl.getUniformLocation(legacyProg, "uMVP"),
+    uCamPos: gl.getUniformLocation(legacyProg, "uCamPos"),
+    uColor: gl.getUniformLocation(legacyProg, "uColor"),
+    uEmissive: gl.getUniformLocation(legacyProg, "uEmissive"),
+    uRoughness: gl.getUniformLocation(legacyProg, "uRoughness"),
+    uMetalness: gl.getUniformLocation(legacyProg, "uMetalness"),
+    uAlpha: gl.getUniformLocation(legacyProg, "uAlpha"),
+    uHighlight: gl.getUniformLocation(legacyProg, "uHighlight"),
+  };
+  const lineProg = createProgram(SHADERS.LINE_VS, SHADERS.LINE_FS, [[0, "aPos"]]);
+  const lineLoc = {
+    aPos: 0,
+    uMVP: gl.getUniformLocation(lineProg, "uMVP"),
+    uColor: gl.getUniformLocation(lineProg, "uColor"),
+  };
+
+  // Upload Studio HDRI PMREM & Floor Contact AO textures
+  const envTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, envTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, DATA.env.w, DATA.env.h, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+    new Uint8Array(rawBuf, DATA.env.off, DATA.env.w * DATA.env.h * 4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const floorAOTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, floorAOTex);
+  const fsz = DATA.floorAO.size;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, fsz, fsz, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE,
+    new Uint8Array(rawBuf, DATA.floorAO.off, fsz * fsz));
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  // Shadow map FBO
+  const SHADOW_RES = 1024;
+  let hasShadow = false;
+  const shadowTex = gl.createTexture();
+  const shadowFBO = gl.createFramebuffer();
+  const shadowRB = gl.createRenderbuffer();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, SHADOW_RES, SHADOW_RES, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shadowTex, 0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, shadowRB);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, SHADOW_RES, SHADOW_RES);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, shadowRB);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) hasShadow = true;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  const gpuMeshes = DATA.meshes.map((m) => {
+    const vI16 = new Int16Array(rawBuf, m.vOff, m.nv * 3);
+    const pos = new Float32Array(m.nv * 3);
+    const inv = 1.0 / 32000.0;
+    for (let i = 0; i < pos.length; i++) pos[i] = vI16[i] * inv;
+
+    const posBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+
+    const nI8 = new Int8Array(rawBuf, m.nOff, m.nv * 3);
+    const normBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, nI8, gl.STATIC_DRAW);
+
+    const aeU8 = new Uint8Array(rawBuf, m.aOff, m.nv * 2);
+    const aeBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, aeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, aeU8, gl.STATIC_DRAW);
+
+    const iArr = new Uint16Array(rawBuf, m.iOff, m.nt * 3);
+    const idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iArr, gl.STATIC_DRAW);
+
+    return {
+      posBuf, normBuf, aeBuf, idxBuf,
+      posData: pos, idxData: iArr,
+      wireBuf: null, wireCount: 0,
+      idxCount: m.nt * 3, min: m.min, max: m.max,
+    };
+  });
+
+  function ensureWireBuf(gm) {
+    if (gm.wireBuf) return;
+    const nt = gm.idxData.length / 3;
+    const wire = new Float32Array(nt * 18);
+    const p = gm.posData, idx = gm.idxData;
+    for (let t = 0; t < nt; t++) {
+      const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, c = idx[t * 3 + 2] * 3;
+      const w = t * 18;
+      wire[w] = p[a]; wire[w+1] = p[a+1]; wire[w+2] = p[a+2];
+      wire[w+3] = p[b]; wire[w+4] = p[b+1]; wire[w+5] = p[b+2];
+      wire[w+6] = p[b]; wire[w+7] = p[b+1]; wire[w+8] = p[b+2];
+      wire[w+9] = p[c]; wire[w+10] = p[c+1]; wire[w+11] = p[c+2];
+      wire[w+12] = p[c]; wire[w+13] = p[c+1]; wire[w+14] = p[c+2];
+      wire[w+15] = p[a]; wire[w+16] = p[a+1]; wire[w+17] = p[a+2];
+    }
+    gm.wireBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gm.wireBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, wire, gl.STATIC_DRAW);
+    gm.wireCount = nt * 6;
+  }
+
+  const bgQuadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, bgQuadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+  const floorY = DATA.floorY;
+  const FE = 5.5;
+  const floorQuadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, floorQuadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -FE, floorY - 0.001, -FE, -FE, floorY - 0.001,  FE,  FE, floorY - 0.001,  FE,
+    -FE, floorY - 0.001, -FE,  FE, floorY - 0.001,  FE,  FE, floorY - 0.001, -FE,
+  ]), gl.STATIC_DRAW);
+
+  const gridVerts = [];
+  for (let i = -8; i <= 8; i++) {
+    const p = i * 0.2;
+    gridVerts.push(-1.6, floorY, p, 1.6, floorY, p);
+    gridVerts.push(p, floorY, -1.6, p, floorY, 1.6);
+  }
+  const gridBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
+  const gridCount = gridVerts.length / 3;
+
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++)
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  }
+  function mat4Persp(fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  }
+  function mat4Ortho(l, r, b, t, n, f) {
+    const rl = 1 / (r - l), tb = 1 / (t - b), fn = 1 / (f - n);
+    return new Float32Array([2 * rl, 0, 0, 0, 0, 2 * tb, 0, 0, 0, 0, -2 * fn, 0, -(r + l) * rl, -(t + b) * tb, -(f + n) * fn, 1]);
+  }
+  function mat4LookAt(eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    let xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([
+      xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1,
+    ]);
+  }
+
+  const keyLen = Math.hypot(0.65, 1.45, 1.05);
+  const keyEye = [0.65 / keyLen * 3.4, 1.45 / keyLen * 3.4, 1.05 / keyLen * 3.4];
+  const lightVP = mat4Mul(mat4Ortho(-1.45, 1.45, -1.45, 1.45, 0.5, 7.5), mat4LookAt(keyEye, [0, -0.05, 0], [0, 1, 0]));
+
+  let lastShadowStepIdx = -1;
+  function updateShadowMap(stepIdx) {
+    if (!hasShadow || lastShadowStepIdx === stepIdx) return;
+    lastShadowStepIdx = stepIdx;
+    const step = DATA.steps[stepIdx];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.clearColor(1, 1, 1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(shadowProg);
+    gl.uniformMatrix4fv(shadowLoc.uLightMVP, false, lightVP);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+    gl.enableVertexAttribArray(shadowLoc.aPos);
+    for (const inst of step.instances) {
+      const gm = gpuMeshes[inst.meshId];
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.posBuf);
+      gl.vertexAttribPointer(shadowLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gm.idxBuf);
+      gl.drawElements(gl.TRIANGLES, gm.idxCount, gl.UNSIGNED_SHORT, 0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  const LAST_IDX = DATA.lastStepIdx;
+  const DRAFT_END_IDX = DATA.draftEndIdx;
+  const HAS_BLENDER = !!(DATA.blenderPbr && DATA.blenderPbr.views && DATA.blenderPbr.views.length > 0);
+
+  const state = {
+    stepIdx: LAST_IDX,
+    layout: DATA.initialLayout || "timeline",
+    shade: "pbr",
+    focusNew: false,
+    ghostOn: true,
+    darkStudio: false,
+    spin: false,
+    playing: false,
+    playTimer: null,
+    sideTab: "info",
+    selectedPart: null,
+    abA: DATA.initialAbA != null ? DATA.initialAbA : DRAFT_END_IDX,
+    abB: DATA.initialAbB != null ? DATA.initialAbB : LAST_IDX,
+    blenderViewIdx: 0,
+    wipeActive: false,
+    wipePos: 0.5,
+    cam: { yaw: 0.785, pitch: 0.52, dist: 2.85, target: [0, -0.05, 0] },
+    camGoal: null,
+  };
+
+  function camEye(c) {
+    const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+    const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw);
+    return [c.target[0] + c.dist * cp * sy, c.target[1] + c.dist * sp, c.target[2] + c.dist * cp * cy];
+  }
+  function setCamPreset(preset, instant) {
+    const map = {
+      iso:   { yaw: 0.785, pitch: 0.52, dist: 2.85, target: [0, -0.05, 0] },
+      front: { yaw: 0.0,   pitch: 0.02, dist: 2.70, target: [0, -0.04, 0] },
+      right: { yaw: Math.PI / 2, pitch: 0.02, dist: 2.95, target: [0, -0.05, 0] },
+      left:  { yaw: -Math.PI / 2, pitch: 0.02, dist: 2.95, target: [0, -0.05, 0] },
+      top:   { yaw: 0.0, pitch: 1.50, dist: 3.05, target: [0, 0.0, 0] },
+    };
+    const g = map[preset] || map.iso;
+    if (instant) {
+      Object.assign(state.cam, { yaw: g.yaw, pitch: g.pitch, dist: g.dist, target: g.target.slice() });
+      state.camGoal = null;
+    } else {
+      state.camGoal = { yaw: g.yaw, pitch: g.pitch, dist: g.dist, target: g.target.slice() };
+    }
+  }
+  function zoomToNames(step, names) {
+    const set = new Set(names);
+    let min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9], found = false;
+    for (const inst of step.instances) {
+      if (!set.has(inst.name)) continue;
+      const g = gpuMeshes[inst.meshId];
+      for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], g.min[k]); max[k] = Math.max(max[k], g.max[k]); }
+      found = true;
+    }
+    if (!found) return;
+    const cx = (min[0] + max[0]) * 0.5, cy = (min[1] + max[1]) * 0.5, cz = (min[2] + max[2]) * 0.5;
+    const span = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 0.25);
+    state.camGoal = { yaw: 1.15, pitch: 0.22, dist: Math.max(1.05, span * 2.8), target: [cx, cy, cz] };
+  }
+  function getStudioPalette() {
+    if (state.darkStudio) {
+      return { top: [0.006, 0.009, 0.017], bot: [0.026, 0.038, 0.062], floor: [0.024, 0.033, 0.052], vig: 0.22, dark: 1.0 };
+    }
+    return { top: [0.46, 0.48, 0.51], bot: [0.66, 0.68, 0.71], floor: [0.64, 0.66, 0.69], vig: 0.16, dark: 0.0 };
+  }
+
+  function renderStepInViewport(stepIdx, vx, vy, vw, vh, opts) {
+    const step = DATA.steps[stepIdx];
+    const pal = getStudioPalette();
+    const usePbr = (state.shade === "pbr" || state.shade === "clay" || state.shade === "wire");
+    if (usePbr && hasShadow) updateShadowMap(stepIdx);
+
+    gl.enable(gl.SCISSOR_TEST);
+    gl.viewport(vx, vy, vw, vh);
+    gl.scissor(vx, vy, vw, vh);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(bgProg);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+    gl.uniform3fv(bgLoc.uTopCol, pal.top);
+    gl.uniform3fv(bgLoc.uBotCol, pal.bot);
+    gl.uniform1f(bgLoc.uVigStrength, pal.vig);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bgQuadBuf);
+    gl.enableVertexAttribArray(bgLoc.aPos);
+    gl.vertexAttribPointer(bgLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+
+    const aspect = Math.max(vw, 1) / Math.max(vh, 1);
+    const proj = mat4Persp(0.68, aspect, 0.05, 50.0);
+    const eye = camEye(state.cam);
+    const view = mat4LookAt(eye, state.cam.target, [0, 1, 0]);
+    const mvp = mat4Mul(proj, view);
+
+    const changedSet = new Set([...(step.added || []), ...(step.modified || [])]);
+    const hasSelected = opts.selectedPart && step.instances.some((x) => x.name === opts.selectedPart);
+    const dimOthers = hasSelected || (opts.focusNew && changedSet.size > 0);
+    const opaque = [], trans = [];
+    for (const inst of step.instances) {
+      const isFocus = hasSelected ? inst.name === opts.selectedPart : changedSet.has(inst.name);
+      const item = { inst, isFocus };
+      if (dimOthers && !isFocus) trans.push(item);
+      else opaque.push(item);
+    }
+
+    const bindPbrCommon = (camPos, mirrorFlag) => {
+      gl.useProgram(pbrProg);
+      gl.uniformMatrix4fv(pbrLoc.uMVP, false, mvp);
+      gl.uniformMatrix4fv(pbrLoc.uLightVP, false, lightVP);
+      gl.uniform1f(pbrLoc.uMirrorFlag, mirrorFlag);
+      gl.uniform1f(pbrLoc.uFloorY, floorY);
+      gl.uniform3fv(pbrLoc.uCamPos, camPos);
+      gl.uniform1f(pbrLoc.uStudioDark, pal.dark);
+      gl.uniform3fv(pbrLoc.uFloorCol, pal.floor);
+      gl.uniform1f(pbrLoc.uVigStrength, pal.vig);
+      gl.uniform1f(pbrLoc.uHasShadow, hasShadow ? 1.0 : 0.0);
+      gl.uniform1f(pbrLoc.uShadowTexel, 1.0 / SHADOW_RES);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, envTex);
+      gl.uniform1i(pbrLoc.uEnvTex, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(pbrLoc.uShadowTex, 1);
+      gl.enableVertexAttribArray(pbrLoc.aPos);
+      gl.enableVertexAttribArray(pbrLoc.aNorm);
+      gl.enableVertexAttribArray(pbrLoc.aAOEdge);
+    };
+
+    const drawPbrItem = (inst, col, rough, metal, coat, wear, dirt, mtype, emis, alpha, hl) => {
+      const gm = gpuMeshes[inst.meshId];
+      gl.uniform3fv(pbrLoc.uColor, col);
+      gl.uniform3fv(pbrLoc.uEmissive, emis);
+      gl.uniform1f(pbrLoc.uRoughness, rough);
+      gl.uniform1f(pbrLoc.uMetalness, metal);
+      gl.uniform1f(pbrLoc.uClearcoat, coat);
+      gl.uniform1f(pbrLoc.uWear, wear);
+      gl.uniform1f(pbrLoc.uDirt, dirt);
+      gl.uniform1f(pbrLoc.uMatType, mtype);
+      gl.uniform1f(pbrLoc.uAlpha, alpha);
+      gl.uniform1f(pbrLoc.uHighlight, hl);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.posBuf);
+      gl.vertexAttribPointer(pbrLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.normBuf);
+      gl.vertexAttribPointer(pbrLoc.aNorm, 3, gl.BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.aeBuf);
+      gl.vertexAttribPointer(pbrLoc.aAOEdge, 2, gl.UNSIGNED_BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gm.idxBuf);
+      gl.drawElements(gl.TRIANGLES, gm.idxCount, gl.UNSIGNED_SHORT, 0);
+    };
+
+    const drawLegacyItem = (inst, col, rough, metal, emis, alpha, hl) => {
+      const gm = gpuMeshes[inst.meshId];
+      gl.uniform3fv(legacyLoc.uColor, col);
+      gl.uniform3fv(legacyLoc.uEmissive, emis);
+      gl.uniform1f(legacyLoc.uRoughness, rough);
+      gl.uniform1f(legacyLoc.uMetalness, metal);
+      gl.uniform1f(legacyLoc.uAlpha, alpha);
+      gl.uniform1f(legacyLoc.uHighlight, hl);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.posBuf);
+      gl.vertexAttribPointer(legacyLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gm.normBuf);
+      gl.vertexAttribPointer(legacyLoc.aNorm, 3, gl.BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gm.idxBuf);
+      gl.drawElements(gl.TRIANGLES, gm.idxCount, gl.UNSIGNED_SHORT, 0);
+    };
+
+    const resolveMat = (inst, isFocus) => {
+      const isClay = (state.shade === "clay");
+      const col = isClay ? ((isFocus && opts.highlightChanged) ? [0.18, 0.68, 0.92] : [0.68, 0.71, 0.75]) : inst.rgb;
+      const rough = isClay ? 0.58 : (inst.roughness ?? 0.52);
+      const metal = isClay ? 0.0 : (inst.metalness ?? 0.08);
+      const coat = isClay ? 0.0 : (inst.clearcoat ?? 0.0);
+      const wear = isClay ? 0.0 : (inst.wear ?? 0.02);
+      const dirt = isClay ? 0.02 : (inst.dirt ?? 0.02);
+      const mtype = isClay ? 0.0 : (inst.matType ?? (metal > 0.5 ? 1.0 : 0.0));
+      const emis = (!isClay && inst.emission) ? inst.emission : [0, 0, 0];
+      const hl = (isFocus && opts.highlightChanged && step.phase !== "paint") ? 0.80 : 0.0;
+      return { col, rough, metal, coat, wear, dirt, mtype, emis, hl };
+    };
+
+    if (usePbr && eye[1] > floorY + 0.02) {
+      const showRefl = (state.shade === "pbr" && !opts.fastWall);
+      if (showRefl) {
+        const reflEye = [eye[0], 2.0 * floorY - eye[1], eye[2]];
+        bindPbrCommon(reflEye, 1.0);
+        for (const { inst, isFocus } of opaque) {
+          const m = resolveMat(inst, isFocus);
+          drawPbrItem(inst, m.col, m.rough, m.metal, m.coat, m.wear, m.dirt, m.mtype, m.emis, 1.0, 0.0);
+        }
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+      }
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(true);
+      gl.useProgram(floorProg);
+      gl.disableVertexAttribArray(1);
+      gl.disableVertexAttribArray(2);
+      gl.uniformMatrix4fv(floorLoc.uMVP, false, mvp);
+      gl.uniformMatrix4fv(floorLoc.uLightVP, false, lightVP);
+      gl.uniform1f(floorLoc.uFloorAOExtent, DATA.floorAO.extent);
+      gl.uniform1f(floorLoc.uFloorAOWeight, stepIdx >= DRAFT_END_IDX ? 1.0 : 0.0);
+      gl.uniform1f(floorLoc.uHasShadow, hasShadow ? 1.0 : 0.0);
+      gl.uniform1f(floorLoc.uShadowTexel, 1.0 / SHADOW_RES);
+      gl.uniform3fv(floorLoc.uFloorCol, pal.floor);
+      gl.uniform3fv(floorLoc.uTopCol, pal.top);
+      gl.uniform3fv(floorLoc.uBotCol, pal.bot);
+      gl.uniform1f(floorLoc.uVigStrength, pal.vig);
+      gl.uniform1f(floorLoc.uReflOpacity, showRefl ? (state.darkStudio ? 0.24 : 0.16) : 0.0);
+      gl.uniform3fv(floorLoc.uCamPos, eye);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(floorLoc.uShadowTex, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, floorAOTex);
+      gl.uniform1i(floorLoc.uFloorAOTex, 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorQuadBuf);
+      gl.enableVertexAttribArray(floorLoc.aPos);
+      gl.vertexAttribPointer(floorLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disable(gl.BLEND);
+    } else if (!usePbr) {
+      gl.useProgram(lineProg);
+      gl.disableVertexAttribArray(1);
+      gl.disableVertexAttribArray(2);
+      gl.uniformMatrix4fv(lineLoc.uMVP, false, mvp);
+      gl.uniform4fv(lineLoc.uColor, state.darkStudio ? [0.55, 0.72, 0.95, 0.16] : [0.15, 0.22, 0.34, 0.15]);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+      gl.enableVertexAttribArray(lineLoc.aPos);
+      gl.vertexAttribPointer(lineLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.LINES, 0, gridCount);
+      gl.disable(gl.BLEND);
+    }
+
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    if (state.shade === "wire") {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.0, 1.0);
+    }
+    if (usePbr) {
+      bindPbrCommon(eye, 0.0);
+      for (const { inst, isFocus } of opaque) {
+        const m = resolveMat(inst, isFocus);
+        drawPbrItem(inst, m.col, m.rough, m.metal, m.coat, m.wear, m.dirt, m.mtype, m.emis, 1.0, m.hl);
+      }
+    } else {
+      gl.useProgram(legacyProg);
+      gl.disableVertexAttribArray(2);
+      gl.uniformMatrix4fv(legacyLoc.uMVP, false, mvp);
+      gl.uniform3fv(legacyLoc.uCamPos, eye);
+      gl.enableVertexAttribArray(legacyLoc.aPos);
+      gl.enableVertexAttribArray(legacyLoc.aNorm);
+      for (const { inst, isFocus } of opaque) {
+        const m = resolveMat(inst, isFocus);
+        drawLegacyItem(inst, m.col, m.rough, m.metal, m.emis, 1.0, m.hl);
+      }
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+
+    if (trans.length > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      if (usePbr) {
+        bindPbrCommon(eye, 0.0);
+        for (const { inst } of trans) {
+          drawPbrItem(inst, [0.58, 0.62, 0.68], 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, [0, 0, 0], 0.20, 0.0);
+        }
+      } else {
+        gl.useProgram(legacyProg);
+        for (const { inst } of trans) {
+          drawLegacyItem(inst, [0.55, 0.59, 0.68], 0.8, 0.0, [0, 0, 0], 0.22, 0.0);
+        }
+      }
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    if (opts.showGhost && step.ghosts && step.ghosts.length > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      if (usePbr) {
+        bindPbrCommon(eye, 0.0);
+        for (const g of step.ghosts) {
+          drawPbrItem(g, [0.95, 0.24, 0.26], 0.55, 0.0, 0.0, 0.0, 0.0, 0.0, [0.40, 0.05, 0.05], 0.36, 0.15);
+        }
+      } else {
+        gl.useProgram(legacyProg);
+        for (const g of step.ghosts) {
+          drawLegacyItem(g, [0.98, 0.28, 0.30], 0.5, 0.0, [0.35, 0.04, 0.04], 0.36, 0.2);
+        }
+      }
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    if (state.shade === "wire") {
+      gl.useProgram(lineProg);
+      gl.disableVertexAttribArray(1);
+      gl.disableVertexAttribArray(2);
+      gl.uniformMatrix4fv(lineLoc.uMVP, false, mvp);
+      gl.uniform4fv(lineLoc.uColor, state.darkStudio ? [0.65, 0.85, 1.0, 0.30] : [0.06, 0.14, 0.26, 0.30]);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enableVertexAttribArray(lineLoc.aPos);
+      for (const inst of step.instances) {
+        const gm = gpuMeshes[inst.meshId];
+        ensureWireBuf(gm);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gm.wireBuf);
+        gl.vertexAttribPointer(lineLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.LINES, 0, gm.wireCount);
+      }
+      gl.disable(gl.BLEND);
+    }
+  }
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  function renderFrame() {
+    resizeCanvas();
+    if (state.camGoal) {
+      const k = 0.16;
+      state.cam.yaw += (state.camGoal.yaw - state.cam.yaw) * k;
+      state.cam.pitch += (state.camGoal.pitch - state.cam.pitch) * k;
+      state.cam.dist += (state.camGoal.dist - state.cam.dist) * k;
+      for (let i = 0; i < 3; i++) state.cam.target[i] += (state.camGoal.target[i] - state.cam.target[i]) * k;
+      const err = Math.abs(state.camGoal.yaw - state.cam.yaw) + Math.abs(state.camGoal.pitch - state.cam.pitch) + Math.abs(state.camGoal.dist - state.cam.dist);
+      if (err < 0.004) state.camGoal = null;
+    } else if (state.spin) {
+      state.cam.yaw += 0.007;
+    }
+
+    const W = canvas.width, H = canvas.height;
+    if (state.layout === "timeline") {
+      renderStepInViewport(state.stepIdx, 0, 0, W, H, {
+        focusNew: state.focusNew, selectedPart: state.selectedPart, highlightChanged: true, showGhost: state.ghostOn,
+      });
+    } else if (state.layout === "pbr" && HAS_BLENDER) {
+      const hw = Math.floor(W / 2);
+      renderStepInViewport(LAST_IDX, 0, 0, hw, H, {
+        focusNew: false, selectedPart: null, highlightChanged: false, showGhost: false,
+      });
+    } else if (state.layout === "ab") {
+      const hw = Math.floor(W / 2);
+      renderStepInViewport(state.abA, 0, 0, hw, H, { focusNew: false, selectedPart: null, highlightChanged: true, showGhost: false });
+      renderStepInViewport(state.abB, hw, 0, W - hw, H, { focusNew: state.focusNew, selectedPart: null, highlightChanged: true, showGhost: state.ghostOn });
+    } else if (state.layout === "wall") {
+      const cols = Math.min(3, Math.max(1, DATA.milestones.length));
+      const rows = DATA.milestones.length > 3 ? 2 : 1;
+      const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
+      DATA.milestones.forEach((sIdx, k) => {
+        const col = k % cols, row = Math.floor(k / cols);
+        const vx = col * cw, vy = (rows - 1 - row) * ch;
+        renderStepInViewport(sIdx, vx, vy, col === cols - 1 ? W - vx : cw, row === 0 ? H - vy : ch, {
+          focusNew: false, selectedPart: null, highlightChanged: true, showGhost: false, fastWall: true,
+        });
+      });
+    }
+    requestAnimationFrame(renderFrame);
+  }
+
+  let dragMode = null, lx = 0, ly = 0;
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    state.camGoal = null;
+    dragMode = (e.button === 2 || e.shiftKey) ? "pan" : "orbit";
+    lx = e.clientX; ly = e.clientY;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!dragMode) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY;
+    if (dragMode === "orbit") {
+      state.cam.yaw -= dx * 0.008;
+      state.cam.pitch = Math.max(-1.45, Math.min(1.50, state.cam.pitch + dy * 0.008));
+    } else {
+      const s = state.cam.dist * 0.0018;
+      const right = [Math.cos(state.cam.yaw), 0, -Math.sin(state.cam.yaw)];
+      state.cam.target[0] -= right[0] * dx * s;
+      state.cam.target[2] -= right[2] * dx * s;
+      state.cam.target[1] += dy * s;
+    }
+  });
+  canvas.addEventListener("pointerup", () => { dragMode = null; });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    state.camGoal = null;
+    state.cam.dist = Math.max(0.65, Math.min(8.5, state.cam.dist * (1 + e.deltaY * 0.0012)));
+  }, { passive: false });
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  if (DATA.referenceImage) {
+    document.getElementById("refImg").src = DATA.referenceImage;
+    document.getElementById("wipeRefImg").src = DATA.referenceImage;
+    document.getElementById("refBox").style.display = "block";
+    document.getElementById("refBox").addEventListener("click", (e) => e.currentTarget.classList.toggle("big"));
+  }
+
+  const btnBlenderTab = document.getElementById("btnBlenderTab");
+  const lightbox = document.getElementById("lightbox");
+  function openLightbox(src, cap) {
+    document.getElementById("lightboxImg").src = src;
+    document.getElementById("lightboxCap").textContent = cap;
+    lightbox.classList.add("show");
+  }
+  lightbox.addEventListener("click", () => lightbox.classList.remove("show"));
+
+  const pbrThumbs = document.getElementById("pbrThumbs");
+  const wipeWrap = document.getElementById("wipeWrap");
+  const wipeTop = document.getElementById("wipeTop");
+  const wipeLine = document.getElementById("wipeLine");
+  const btnWipeRef = document.getElementById("btnWipeRef");
+  let thumbBtns = [];
+
+  function setWipePos(p) {
+    state.wipePos = Math.max(0.03, Math.min(0.97, p));
+    const pct = (state.wipePos * 100).toFixed(2) + "%";
+    wipeTop.style.clipPath = `inset(0 0 0 ${pct})`;
+    wipeLine.style.left = pct;
+  }
+  function syncWipeUI() {
+    if (!HAS_BLENDER) return;
+    const v = DATA.blenderPbr.views[state.blenderViewIdx];
+    const allow = !!(v.canWipeRef && DATA.referenceImage);
+    btnWipeRef.style.display = allow ? "inline-flex" : "none";
+    if (!allow) state.wipeActive = false;
+    btnWipeRef.classList.toggle("active", state.wipeActive);
+    wipeWrap.classList.toggle("wiping", state.wipeActive);
+    if (state.wipeActive) setWipePos(state.wipePos);
+  }
+  function selectBlenderView(idx, syncCamera) {
+    if (!HAS_BLENDER) return;
+    state.blenderViewIdx = Math.max(0, Math.min(DATA.blenderPbr.views.length - 1, idx));
+    const v = DATA.blenderPbr.views[state.blenderViewIdx];
+    document.getElementById("blenderMainImg").src = v.src;
+    const tag = DATA.blenderPbr.kind === "ao" ? "Blender AO" : "Blender Cycles PBR";
+    document.getElementById("wipeLabelL").textContent = `${tag} · ${v.label.split(" ")[0]}`;
+    thumbBtns.forEach((b, i) => b.classList.toggle("active", i === state.blenderViewIdx));
+    syncWipeUI();
+    if (syncCamera) setCamPreset(v.cam, false);
+  }
+
+  if (HAS_BLENDER) {
+    const isAo = DATA.blenderPbr.kind === "ao";
+    btnBlenderTab.textContent = isAo ? "Blender AO 对比" : "Blender PBR 对比";
+    document.getElementById("blenderQuickLbl").textContent = isAo ? "Blender AO" : "Cycles PBR";
+    document.getElementById("pbrRightTitle").textContent = DATA.blenderPbr.engine || "Blender Cycles 终稿";
+    document.getElementById("pbrRightSpec").textContent = `${DATA.blenderPbr.samples || 32} spp · ${DATA.blenderPbr.resolution || ""} · ${DATA.blenderPbr.tone || "AgX"}`;
+    document.getElementById("pbrLeftChip").textContent = `Step ${DATA.steps.length} · ${DATA.steps[LAST_IDX].instances.length} 组`;
+    document.getElementById("blenderQuickImg").src = DATA.blenderPbr.views[0].src;
+    document.getElementById("blenderQuickBox").addEventListener("click", () => { selectBlenderView(0, true); setLayout("pbr"); });
+    thumbBtns = DATA.blenderPbr.views.map((v, idx) => {
+      const b = document.createElement("button");
+      b.className = "pbr-thumb-btn";
+      b.innerHTML = `<img src="${v.src}" alt="${esc(v.label)}" /><span>${esc(v.label.split(" ")[0])}</span>`;
+      b.addEventListener("click", () => selectBlenderView(idx, true));
+      pbrThumbs.appendChild(b);
+      return b;
+    });
+    btnWipeRef.addEventListener("click", () => { state.wipeActive = !state.wipeActive; syncWipeUI(); });
+    document.getElementById("btnZoomBlender").addEventListener("click", () => {
+      const v = DATA.blenderPbr.views[state.blenderViewIdx];
+      openLightbox(v.src, `${v.file} · ${DATA.blenderPbr.engine}`);
+    });
+    let wipingDrag = false;
+    wipeWrap.addEventListener("pointerdown", (e) => {
+      if (!state.wipeActive) {
+        const v = DATA.blenderPbr.views[state.blenderViewIdx];
+        openLightbox(v.src, `${v.file} · ${DATA.blenderPbr.engine}`);
+        return;
+      }
+      wipingDrag = true;
+      wipeWrap.setPointerCapture(e.pointerId);
+      const r = wipeWrap.getBoundingClientRect();
+      setWipePos((e.clientX - r.left) / Math.max(r.width, 1));
+    });
+    wipeWrap.addEventListener("pointermove", (e) => {
+      if (!wipingDrag) return;
+      const r = wipeWrap.getBoundingClientRect();
+      setWipePos((e.clientX - r.left) / Math.max(r.width, 1));
+    });
+    wipeWrap.addEventListener("pointerup", () => { wipingDrag = false; });
+  } else {
+    btnBlenderTab.style.display = "none";
+  }
+
+  document.getElementById("tlMeta").textContent =
+    `${DATA.stats.uniquePartMeshes} 去重分件` +
+    (DATA.stats.paintedSubMeshes ? ` + ${DATA.stats.paintedSubMeshes} PBR 材质区` : "") +
+    (DATA.stats.vfDiagnosedSteps ? ` · VF ${DATA.stats.vfDiagnosedSteps} 轮` : "");
+
+  // Populate A/B selects & optional cross-run metric strips
+  const selA = document.getElementById("selA"), selB = document.getElementById("selB");
+  DATA.steps.forEach((s, i) => {
+    const tag = (s.phaseLabel || "").split("·").pop().trim();
+    const optText = `#${s.index} [${tag}] ${s.shortTitle}`;
+    selA.add(new Option(optText, String(i)));
+    selB.add(new Option(optText, String(i)));
+  });
+  selA.value = String(state.abA);
+  selB.value = String(state.abB);
+  selA.addEventListener("change", () => { state.abA = Number(selA.value); });
+  selB.addEventListener("change", () => { state.abB = Number(selB.value); });
+
+  if (DATA.abCompare && DATA.abCompare.enabled) {
+    document.getElementById("abBadgeA").textContent = `A · ${DATA.abCompare.labelA}`;
+    document.getElementById("abBadgeB").textContent = `B · ${DATA.abCompare.labelB}`;
+    const fmtMetrics = (obj) => Object.entries(obj || {}).map(([k, v]) => `<span><b>${esc(k)}</b>: ${esc(v)}</span>`).join("");
+    const mA = fmtMetrics(DATA.abCompare.metricsA), mB = fmtMetrics(DATA.abCompare.metricsB);
+    if (mA) { const el = document.getElementById("abMetricsA"); el.innerHTML = mA; el.classList.add("show"); }
+    if (mB) { const el = document.getElementById("abMetricsB"); el.innerHTML = mB; el.classList.add("show"); }
+  }
+
+  // Populate milestone wall
+  const wallOverlay = document.getElementById("wallOverlay");
+  const wallCols = Math.min(3, Math.max(1, DATA.milestones.length));
+  const wallRows = DATA.milestones.length > 3 ? 2 : 1;
+  wallOverlay.style.gridTemplateColumns = `repeat(${wallCols}, 1fr)`;
+  wallOverlay.style.gridTemplateRows = `repeat(${wallRows}, 1fr)`;
+  DATA.milestones.forEach((sIdx) => {
+    const s = DATA.steps[sIdx];
+    const cell = document.createElement("div");
+    cell.className = "wall-cell";
+    const tag = document.createElement("button");
+    tag.className = "wall-tag";
+    tag.innerHTML = `<span class="pill ${s.phase}">#${s.index}</span><b>${esc(s.shortTitle)}</b><span>${s.tris.toLocaleString()} 面</span>`;
+    tag.addEventListener("click", () => { state.stepIdx = sIdx; setLayout("timeline"); syncUI(); });
+    cell.appendChild(tag);
+    wallOverlay.appendChild(cell);
+  });
+
+  // Populate quick jumps & timeline ticks dynamically
+  const tlJumps = document.getElementById("tlJumps");
+  (DATA.jumps || []).forEach((j) => {
+    const b = document.createElement("button");
+    b.className = "btn";
+    b.dataset.jump = String(j.stepIdx);
+    b.textContent = j.label;
+    b.addEventListener("click", () => {
+      stopPlay(); state.stepIdx = j.stepIdx; state.selectedPart = null;
+      if (state.layout !== "timeline") setLayout("timeline");
+      syncUI();
+    });
+    tlJumps.appendChild(b);
+  });
+
+  const tlTrack = document.getElementById("tlTrack");
+  tlTrack.style.gridTemplateColumns = `repeat(${Math.max(1, DATA.steps.length)}, 1fr)`;
+  const tickEls = DATA.steps.map((s, i) => {
+    const btn = document.createElement("button");
+    btn.className = `tick ${s.phase}${s.rejected ? " rejected" : ""}`;
+    btn.title = `#${s.index} ${s.title}`;
+    btn.innerHTML = `<div class="bar"></div><div class="num">${s.index}</div><div class="lbl">${esc(s.shortTitle.replace(/^P\d+\s+/, "").slice(0, 7))}</div>`;
+    btn.addEventListener("click", () => {
+      stopPlay(); state.stepIdx = i; state.selectedPart = null;
+      if (state.layout === "pbr" || state.layout === "wall") setLayout("timeline");
+      syncUI();
+    });
+    tlTrack.appendChild(btn);
+    return btn;
+  });
+
+  function parseDiagnosisText(txt) {
+    let summary = "";
+    const issues = [];
+    for (const raw of txt.split("\n")) {
+      const ln = raw.trim();
+      if (!ln) continue;
+      if (/^SUMMARY:/i.test(ln)) { summary = ln.replace(/^SUMMARY:\s*/i, ""); continue; }
+      if (/^ISSUES:?$/i.test(ln)) continue;
+      const m = /^(\d+)[.)]\s*(?:\[(HIGH|MED|MEDIUM|LOW)\])?\s*(?:\[modules?:\s*([^\]]*)\])?\s*(.*)$/i.exec(ln);
+      if (m) {
+        const body = m[4] || "";
+        const fi = body.search(/\bFIX:/);
+        issues.push({
+          n: m[1], sev: (m[2] || "").toUpperCase(),
+          mods: (m[3] || "").split(",").map((x) => x.trim()).filter(Boolean),
+          text: (fi >= 0 ? body.slice(0, fi) : body).trim(),
+          fix: fi >= 0 ? body.slice(fi + 4).trim() : "",
+        });
+      }
+    }
+    return { summary, issues };
+  }
+
+  function renderVfSection(vf) {
+    const reg = vf.registration || {};
+    const statusChip = vf.abstained
+      ? `<span class="chip med">已弃权 (${esc(vf.abstain_reason || "ambiguous")})</span>`
+      : (vf.top_faults && vf.top_faults.length
+        ? `<span class="chip high">命中 ${vf.top_faults.length} 个高偏差部件</span>`
+        : `<span class="chip ok">整体贴合良好</span>`);
+    let html = `<div class="sec">
+      <div class="sec-h"><span>VF 3D 场只读诊断 (${esc(vf.provider || "v739_x")})</span>${statusChip}</div>
+      <div class="card" style="margin-bottom:8px;">
+        <div class="kv">
+          <span class="k">目标对象</span><span class="v">${esc(vf.target || "—")}</span>
+          <span class="k">盲 Sim(3) 双向残差</span><span class="v">${reg.score != null ? reg.score.toFixed(4) : "—"}</span>
+          <span class="k">对称等价检测</span><span class="v">${reg.symmetry_equivalent ? "旋转对称等价" : "非对称锁定"}</span>
+          <span class="k">注入 Critic</span><span class="v">${vf.injected ? "已注入只读提示" : "静默跳过"}</span>
+        </div>
+      </div>`;
+    const ranked = vf.parts_ranked || [];
+    if (ranked.length > 0) {
+      const maxRes = Math.max(...ranked.map((r) => Number(r.mean_residual || 0)), 0.001);
+      html += `<div class="part-list">`;
+      for (const r of ranked.slice(0, 8)) {
+        const pct = Math.min(100, (Number(r.mean_residual || 0) / maxRes) * 100);
+        const sevCls = r.severity === "high" ? "high" : (r.severity === "med" ? "med" : "ok");
+        html += `<div class="part-row ${state.selectedPart === r.module ? "selected" : ""}" data-part="${esc(r.module)}" style="flex-direction:column;align-items:stretch;gap:3px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="chip ${sevCls}">${esc((r.severity || "ok").toUpperCase())}</span>
+            <span class="part-name">${esc(r.module)}</span>
+            <span class="part-meta">mean ${Number(r.mean_residual || 0).toFixed(4)} (${Number(r.rel_span_pct || 0).toFixed(2)}%)</span>
+          </div>
+          <div class="vf-bar-wrap"><div class="vf-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  function renderSidebar() {
+    const step = DATA.steps[state.stepIdx];
+    const body = document.getElementById("sideBody");
+    document.getElementById("partCountBadge").textContent = String(step.instances.length);
+
+    if (state.sideTab === "info") {
+      let html = `
+        <div class="sec">
+          <div class="sec-h"><span>步骤概览</span><span>${esc(step.phaseLabel)}</span></div>
+          <div class="card">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">${esc(step.title)}</div>
+            <div style="color:var(--muted);font-size:12.5px;">${esc(step.description)}</div>
+          </div>
+        </div>`;
+
+      if (step.vfDiagnosis) html += renderVfSection(step.vfDiagnosis);
+
+      if (HAS_BLENDER && (step.phase === "paint" || state.stepIdx === LAST_IDX)) {
+        const titleTxt = DATA.blenderPbr.kind === "ao" ? "Blender Cycles AO 实拍终稿" : "Blender Cycles PBR 实拍终稿";
+        html += `<div class="sec">
+          <div class="sec-h"><span>${titleTxt}</span><span class="chip ok">${esc(DATA.blenderPbr.samples || 32)} spp · AgX</span></div>
+          <div class="side-pbr-grid">
+            ${DATA.blenderPbr.views.map((v, idx) => `
+              <div class="side-pbr-item" data-bview="${idx}" title="点击进入实时 PBR vs Blender 并排对比">
+                <img src="${v.src}" alt="${esc(v.label)}" />
+                <div class="cap"><span>${esc(v.label.split(" ")[0])}</span><span style="color:var(--purple)">对比 →</span></div>
+              </div>`).join("")}
+          </div>
+        </div>`;
+      }
+
+      html += `
+        <div class="sec">
+          <div class="sec-h"><span>几何与渲染管线指标</span></div>
+          <div class="card kv">
+            <span class="k">当前部件 / 材质区</span><span class="v">${step.instances.length}</span>
+            <span class="k">原始 CAD 三角面</span><span class="v">${step.tris.toLocaleString()} tris</span>
+            <span class="k">当前实时渲染器</span><span class="v">${state.shade === "pbr" ? "GGX PBR + HDRI + AO" : (state.shade === "legacy" ? "旧版 Blinn-Phong" : state.shade)}</span>
+            ${step.attempts != null ? `<span class="k">生成尝试次数</span><span class="v">${step.attempts} 次</span>` : ""}
+            ${step.connected != null ? `<span class="k">连通性门控</span><span class="v" style="color:var(--ok)">${step.connected ? "通过 (0 浮空)" : "警告"}</span>` : ""}
+            ${step.facetsBefore != null ? `<span class="k">Refine 面数变化</span><span class="v">${step.facetsBefore.toLocaleString()} → ${step.facetsAfter.toLocaleString()}</span>` : ""}
+            ${step.touched && step.touched.length ? `<span class="k">Patch 修改对象</span><span class="v">${esc(step.touched.join(", "))}</span>` : ""}
+          </div>
+        </div>`;
+
+      if (step.diagnosis) {
+        const pd = parseDiagnosisText(step.diagnosis);
+        html += `<div class="sec"><div class="sec-h"><span>Critic 视觉诊断</span><span class="chip ${step.verdict === "ok" ? "ok" : (step.verdict === "rejected" ? "high" : "med")}">${esc(step.verdict || "")}</span></div>`;
+        if (pd.summary) html += `<div class="card" style="margin-bottom:8px;font-size:12.5px;">${esc(pd.summary)}</div>`;
+        for (const it of pd.issues) {
+          const cls = it.sev === "HIGH" ? "high" : "med";
+          html += `<div class="issue">
+            <div class="issue-top">
+              <span class="chip ${cls}">${esc(it.sev || "INFO")}</span>
+              ${it.mods.map((m) => `<span class="chip">${esc(m)}</span>`).join("")}
+            </div>
+            <div style="font-size:12.2px;line-height:1.5;">${esc(it.text)}</div>
+            ${it.fix ? `<div class="issue-fix"><b>FIX:</b> ${esc(it.fix)}</div>` : ""}
+          </div>`;
+        }
+        html += `</div>`;
+      }
+
+      if (step.phase === "paint") {
+        html += `<div class="sec"><div class="sec-h"><span>PBR 材质物理参数 (${step.instances.length} 项)</span><span>R / M / Coat</span></div><div class="part-list">`;
+        for (const inst of step.instances) {
+          const rgb = `rgb(${Math.round(inst.rgb[0]*255)},${Math.round(inst.rgb[1]*255)},${Math.round(inst.rgb[2]*255)})`;
+          const clsTag = inst.matClass ? inst.matClass : (inst.metalness > 0.5 ? "metal" : "painted");
+          const cc = inst.clearcoat ? ` · C${inst.clearcoat.toFixed(2)}` : "";
+          html += `<div class="part-row ${state.selectedPart === inst.name ? "selected" : ""}" data-part="${esc(inst.name)}">
+            <span class="swatch" style="background:${rgb}"></span>
+            <span class="part-name">${esc(inst.name)}</span>
+            <span class="part-meta">${esc(clsTag)} · R${(inst.roughness ?? 0.5).toFixed(2)} M${(inst.metalness ?? 0).toFixed(0)}${cc}</span>
+          </div>`;
+        }
+        html += `</div></div>`;
+      }
+
+      body.innerHTML = html;
+      body.querySelectorAll(".side-pbr-item[data-bview]").forEach((el) => {
+        el.addEventListener("click", () => { selectBlenderView(Number(el.getAttribute("data-bview")), true); setLayout("pbr"); });
+      });
+      body.querySelectorAll(".part-row[data-part]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const p = el.getAttribute("data-part");
+          state.selectedPart = state.selectedPart === p ? null : p;
+          if (state.selectedPart) zoomToNames(step, [state.selectedPart]);
+          renderSidebar();
+        });
+      });
+    } else if (state.sideTab === "code") {
+      body.innerHTML = `<div class="sec"><div class="sec-h"><span>原始产物文件</span><span>${esc(step.codeLabel || "")}</span></div><pre class="code">${esc(step.code || "(无文本记录)")}</pre></div>`;
+    } else if (state.sideTab === "parts") {
+      const changed = new Set([...(step.added || []), ...(step.modified || [])]);
+      let html = `<div class="sec"><div class="sec-h"><span>点击部件在 3D 视口中隔离聚焦</span>${state.selectedPart ? `<button class="btn" id="btnClearPart" style="padding:2px 7px;font-size:11px;">取消高亮</button>` : ""}</div><div class="part-list">`;
+      step.instances.forEach((inst) => {
+        const gm = DATA.meshes[inst.meshId];
+        const rgb = `rgb(${Math.round(inst.rgb[0]*255)},${Math.round(inst.rgb[1]*255)},${Math.round(inst.rgb[2]*255)})`;
+        const isSel = state.selectedPart === inst.name;
+        const isChg = changed.has(inst.name);
+        html += `<div class="part-row ${isSel ? "selected" : ""} ${isChg ? "changed" : ""}" data-part="${esc(inst.name)}">
+          <span class="swatch" style="background:${rgb}"></span>
+          <span class="part-name">${esc(inst.name)}</span>
+          ${isChg ? `<span class="chip high">本步变更</span>` : ""}
+          <span class="part-meta">${gm.nt.toLocaleString()} 面</span>
+        </div>`;
+      });
+      html += `</div></div>`;
+      body.innerHTML = html;
+      const clr = document.getElementById("btnClearPart");
+      if (clr) clr.addEventListener("click", () => { state.selectedPart = null; renderSidebar(); });
+      body.querySelectorAll(".part-row[data-part]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const p = el.getAttribute("data-part");
+          state.selectedPart = state.selectedPart === p ? null : p;
+          if (state.selectedPart) zoomToNames(step, [state.selectedPart]);
+          renderSidebar();
+        });
+      });
+    }
+  }
+
+  function syncUI() {
+    const step = DATA.steps[state.stepIdx];
+    const phaseEl = document.getElementById("hudPhase");
+    phaseEl.textContent = step.phaseLabel;
+    phaseEl.className = `pill ${step.phase}`;
+    document.getElementById("hudCounter").textContent = `Step ${step.index} / ${DATA.steps.length}`;
+    document.getElementById("hudTris").textContent = `${step.tris.toLocaleString()} tris`;
+    document.getElementById("hudEngine").textContent =
+      state.shade === "pbr" ? "实时 PBR · Studio HDRI · Embree AO · AgX" :
+      state.shade === "legacy" ? "旧版 Blinn-Phong" :
+      state.shade === "clay" ? "Studio 灰模 PBR" : "线框叠加";
+    document.getElementById("hudTitle").textContent = step.title;
+    document.getElementById("hudSub").textContent = step.subtitle;
+
+    const vfBadge = document.getElementById("hudVfBadge");
+    if (step.vfDiagnosis) {
+      vfBadge.style.display = "inline-flex";
+      vfBadge.textContent = step.vfDiagnosis.abstained ? "VF 弃权" : `VF Top-${(step.vfDiagnosis.top_faults || []).length}`;
+    } else {
+      vfBadge.style.display = "none";
+    }
+
+    const changed = [...(step.added || []), ...(step.modified || [])];
+    const deltaEl = document.getElementById("hudDelta");
+    if (changed.length > 0 && step.phase !== "paint") {
+      deltaEl.style.display = "inline-flex";
+      deltaEl.textContent = (step.added.length ? "+ " : "~ ") + changed.join(", ");
+    } else {
+      deltaEl.style.display = "none";
+    }
+
+    const diffTools = document.getElementById("diffTools");
+    diffTools.style.display = (state.layout === "timeline" && changed.length > 0 && step.phase !== "paint") ? "flex" : "none";
+    const btnGhost = document.getElementById("btnGhost");
+    const hasGhost = step.ghosts && step.ghosts.length > 0;
+    btnGhost.style.display = hasGhost ? "inline-flex" : "none";
+    btnGhost.className = state.ghostOn ? "btn ghost-on" : "btn";
+    btnGhost.textContent = state.ghostOn ? "幽灵对比: 开（红=旧版）" : "幽灵对比: 关";
+
+    document.getElementById("blenderQuickBox").style.display = (HAS_BLENDER && (step.phase === "paint" || state.stepIdx === LAST_IDX)) ? "block" : "none";
+    tickEls.forEach((el, i) => el.classList.toggle("active", i === state.stepIdx));
+    document.querySelectorAll("[data-jump]").forEach((b) => b.classList.toggle("active", Number(b.dataset.jump) === state.stepIdx));
+    renderSidebar();
+  }
+
+  function setLayout(mode) {
+    if (mode === "pbr" && !HAS_BLENDER) mode = "timeline";
+    state.layout = mode;
+    document.querySelectorAll("#layoutSeg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    document.getElementById("mainGrid").classList.toggle("wide", mode !== "timeline");
+    document.getElementById("hudTL").style.display = mode === "timeline" ? "flex" : "none";
+    document.getElementById("hudBL").style.display = mode === "timeline" ? "flex" : "none";
+    document.getElementById("hudTR").style.display = (mode === "pbr") ? "none" : "flex";
+    document.getElementById("abOverlay").classList.toggle("show", mode === "ab");
+    document.getElementById("wallOverlay").classList.toggle("show", mode === "wall");
+    document.getElementById("pbrOverlay").classList.toggle("show", mode === "pbr");
+    if (mode === "pbr") { stopPlay(); selectBlenderView(state.blenderViewIdx, true); }
+    syncUI();
+  }
+
+  document.querySelectorAll("#layoutSeg button").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.mode)));
+  document.querySelectorAll("#shadeSeg button").forEach((b) => b.addEventListener("click", () => {
+    state.shade = b.dataset.shade;
+    document.querySelectorAll("#shadeSeg button").forEach((x) => x.classList.toggle("active", x === b));
+    syncUI();
+  }));
+  document.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click", () => setCamPreset(b.dataset.cam, false)));
+  document.getElementById("btnResetCam").addEventListener("click", () => { state.selectedPart = null; setCamPreset("iso", false); renderSidebar(); });
+  document.getElementById("btnSpin").addEventListener("click", (e) => { state.spin = !state.spin; e.currentTarget.classList.toggle("active", state.spin); });
+  document.getElementById("btnFocusNew").addEventListener("click", (e) => { state.focusNew = !state.focusNew; e.currentTarget.classList.toggle("active", state.focusNew); });
+  document.getElementById("btnStudio").addEventListener("click", (e) => {
+    state.darkStudio = !state.darkStudio;
+    document.body.classList.toggle("dark", state.darkStudio);
+    e.currentTarget.textContent = state.darkStudio ? "柔光摄影棚" : "深色展厅";
+  });
+  document.getElementById("btnZoomDiff").addEventListener("click", () => {
+    const s = DATA.steps[state.stepIdx];
+    zoomToNames(s, [...(s.added || []), ...(s.modified || [])]);
+  });
+  document.getElementById("btnGhost").addEventListener("click", () => { state.ghostOn = !state.ghostOn; syncUI(); });
+  document.querySelectorAll("#sideTabs button").forEach((b) => b.addEventListener("click", () => {
+    state.sideTab = b.dataset.tab;
+    document.querySelectorAll("#sideTabs button").forEach((x) => x.classList.toggle("active", x === b));
+    renderSidebar();
+  }));
+
+  function stopPlay() {
+    state.playing = false;
+    if (state.playTimer) { clearInterval(state.playTimer); state.playTimer = null; }
+    document.getElementById("btnPlay").textContent = "▶ 播放演进";
+  }
+  function startPlay() {
+    stopPlay();
+    if (state.layout !== "timeline") setLayout("timeline");
+    state.playing = true;
+    document.getElementById("btnPlay").textContent = "⏸ 暂停播放";
+    if (state.stepIdx >= DATA.steps.length - 1) state.stepIdx = 0;
+    const ms = Number(document.getElementById("selSpeed").value) || 750;
+    state.playTimer = setInterval(() => {
+      if (state.stepIdx < DATA.steps.length - 1) { state.stepIdx += 1; state.selectedPart = null; syncUI(); }
+      else stopPlay();
+    }, ms);
+  }
+  document.getElementById("btnPlay").addEventListener("click", () => state.playing ? stopPlay() : startPlay());
+  document.getElementById("selSpeed").addEventListener("change", () => { if (state.playing) startPlay(); });
+  document.getElementById("btnPrev").addEventListener("click", () => { stopPlay(); state.stepIdx = Math.max(0, state.stepIdx - 1); state.selectedPart = null; if (state.layout === "pbr") setLayout("timeline"); syncUI(); });
+  document.getElementById("btnNext").addEventListener("click", () => { stopPlay(); state.stepIdx = Math.min(DATA.steps.length - 1, state.stepIdx + 1); state.selectedPart = null; if (state.layout === "pbr") setLayout("timeline"); syncUI(); });
+
+  window.addEventListener("keydown", (e) => {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+    if (e.key === "Escape") lightbox.classList.remove("show");
+    else if (e.key === "ArrowLeft") { stopPlay(); state.stepIdx = Math.max(0, state.stepIdx - 1); state.selectedPart = null; syncUI(); }
+    else if (e.key === "ArrowRight") { stopPlay(); state.stepIdx = Math.min(DATA.steps.length - 1, state.stepIdx + 1); state.selectedPart = null; syncUI(); }
+    else if (e.key === " ") { e.preventDefault(); state.playing ? stopPlay() : startPlay(); }
+  });
+
+  window.__PROCEDURA_VIZ__ = {
+    get stepCount() { return DATA.steps.length; },
+    get meshCount() { return gpuMeshes.length; },
+    get blenderViews() { return HAS_BLENDER ? DATA.blenderPbr.views.length : 0; },
+    setStep(i) { stopPlay(); state.stepIdx = i; state.selectedPart = null; syncUI(); },
+    setLayout(m) { setLayout(m); },
+    setShade(s) { state.shade = s; syncUI(); },
+    setBlenderView(i) { selectBlenderView(i, true); },
+    setCam(p) { setCamPreset(p, true); },
+  };
+
+  if (HAS_BLENDER) selectBlenderView(0, false);
+  setLayout(state.layout);
+  document.getElementById("loadingMask").style.display = "none";
+  requestAnimationFrame(renderFrame);
+})();
+</script>
+</body>
+</html>
