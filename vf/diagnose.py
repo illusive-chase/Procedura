@@ -126,18 +126,21 @@ def diagnose_assembly(
             "timings_s": {"load_field": round(t_load, 3), "total": round(time.perf_counter() - t0, 3)},
         }
 
-    # Buried interior face culling against boolean-union assembly STL
+    # Buried interior face culling against boolean-union assembly STL, AND use
+    # true surface-area-weighted union samples for blind Sim(3) registration so
+    # tiny modules are never over-weighted relative to major body geometry.
     if union_stl is not None and Path(union_stl).is_file() and Path(union_stl).stat().st_size >= 84:
         union_pts = sample_stl_surface(Path(union_stl), 40000, seed=seed)
         exposed_samples = cull_buried_part_samples(raw_samples, union_pts, tol_frac=0.008)
+        rng_u = np.random.default_rng(seed)
+        reg_pts = union_pts[rng_u.choice(len(union_pts), size=min(8192, len(union_pts)), replace=False)] if len(union_pts) > 0 else np.concatenate(list(exposed_samples.values()), axis=0)
     else:
         exposed_samples = raw_samples
-
-    all_exposed = np.concatenate(list(exposed_samples.values()), axis=0)
+        reg_pts = np.concatenate(list(exposed_samples.values()), axis=0)
 
     t1 = time.perf_counter()
     sinks = extract_field_sinks(field, seed=seed)
-    reg = blind_sim3_align(all_exposed, field, sinks=sinks, seed=seed)
+    reg = blind_sim3_align(reg_pts, field, sinks=sinks, seed=seed)
     t_align = time.perf_counter() - t1
 
     s_est = float(reg["s"])
