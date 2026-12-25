@@ -154,6 +154,28 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(self.invoke("run"), 1)
             worker.assert_not_called()
 
+    def test_opt_in_vf_and_seed_draft_freeze_and_verify(self):
+        seed_dir = Path(self.temp.name) / "seed"
+        seed_dir.mkdir()
+        (seed_dir / "draft.scad").write_text("module base() { cube(10); }\nbase();\n")
+        (seed_dir / "draft.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        (seed_dir / "plan.json").write_text('[{"name": "base"}]')
+        (seed_dir / "parts_summary.json").write_text('{"parts": [{"name": "base", "generated": true}]}')
+
+        run = self.new(
+            "--vf-provider", "oracle_mesh",
+            "--vf-target", str(seed_dir / "draft.obj"),
+            "--seed-draft-from", str(seed_dir),
+        )
+        spec = cx.validate_inputs(run)
+        self.assertEqual(spec["options"]["vf"]["provider"], "oracle_mesh")
+        self.assertTrue(spec["seed_draft_sha256"])
+        self.assertTrue((run / ".cx/checkpoint.json").is_file())
+        self.assertTrue((run / "prompt.txt").is_file() or (run / "effective_text.txt").is_file())
+        (run / "draft.scad").write_text("cube(999);\n")
+        with self.assertRaisesRegex(ValueError, "Seeded draft.scad changed"):
+            cx.validate_inputs(run)
+
     def test_ambient_flags_and_injection_are_not_workflow_controls(self):
         spec = {"profile": cx.read(cx.PROFILE), "toolchain": {"openscad": "/scad", "blender": "/blender", "python": "/python/bin/python3"}}
         with patch.dict(os.environ, {"PROCEDURA_NO_PLAN": "1", "PROCEDURA_SELECT_DRAFTS": "100", "BUN_OPTIONS": "--preload evil",

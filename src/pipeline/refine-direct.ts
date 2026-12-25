@@ -60,6 +60,8 @@ import { parsePatchResponse, applyPatch } from "./refine-patch.ts";
 import { writeFinalOutputs, DEFAULT_REFINE_STEPS } from "./refine.ts";
 import type { RefineOpts, RefineResult } from "./refine.ts";
 import { timeStage } from "./stage-timer.ts";
+import { createStageEmitter } from "../trajectory/emitter.ts";
+import { runVfDiagnosis } from "../vf/diagnose.ts";
 
 const DIAGNOSE_PROMPT_PATH = fileURLToPath(new URL("./diagnose-prompt.md", import.meta.url));
 const PATCH_PROMPT_PATH = fileURLToPath(new URL("./refine-patch-prompt.md", import.meta.url));
@@ -268,11 +270,26 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
       }];
 
   const log = (s: string): void => console.log(s);
+  const emitter = opts.trajectorySink
+    ? createStageEmitter({
+        sink: opts.trajectorySink,
+        sessionId: "refine-direct",
+        workspaceDir: workspace.rootDir,
+        source: "refine-direct",
+        modelId: model.modelId,
+      })
+    : null;
+  const emit = (type: string, payload?: Record<string, unknown>): void => {
+    emitter?.emit(type, payload);
+  };
   log(`\n=== ${opts.bannerLabel ?? "Procedura refine (direct)"} ===`);
   log(`  workspace:     ${workspace.rootDir}`);
   log(`  model:         ${model.modelId}`);
   log(`  max-cycles:    ${maxCycles}`);
   log(`  refine-steps:  ${state.refineStepsDir}`);
+  if (opts.vf) {
+    log(`  vf-diagnose:   provider=${opts.vf.provider} target=${opts.vf.target} (read-only Critic hint)`);
+  }
   log(``);
 
   // The STL for the CURRENT buffer, or null when it needs (re)building.
@@ -298,6 +315,7 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     const stepDir = join(state.refineStepsDir, `step_${pad(cycle)}`);
     mkdirSync(stepDir, { recursive: true });
     log(`--- cycle ${cycle}/${maxCycles} ---`);
+    emit("refine.cycle.started", { cycle, maxCycles });
 
     // ── 1. Compile + render. Not a decision: it happens every cycle. ──────
     // The compile is only needed for the facet baseline (connectivity does its
@@ -340,6 +358,43 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     state.latestViewsScad = state.scad;
     await ensureConnectivity(state);
 
+    // ── 1b. Optional read-only VF 3D diagnosis (Critic entry only) ────────
+    let vfHintText = "";
+    if (opts.vf && builtStl) {
+      const vfOutPath = join(stepDir, "vf_diagnosis.json");
+      const vfRes = await timeStage("vf.diagnose", () => runVfDiagnosis({
+        config: opts.vf!,
+        partsMetaPath: join(viewsDir, "parts_color_meta.txt"),
+        unionStlPath: builtStl!,
+        runDir: workspace.rootDir,
+        outputJsonPath: vfOutPath,
+        log,
+      }));
+      if (vfRes) {
+        const topNames = (vfRes.top_faults ?? []).map((f) => f.module);
+        emit("refine.vf.finished", {
+          cycle,
+          provider: vfRes.provider,
+          status: vfRes.status,
+          abstained: vfRes.abstained,
+          abstainReason: vfRes.abstain_reason,
+          injected: vfRes.injected,
+          topFaults: topNames,
+          timings: vfRes.timings_s ?? null,
+        });
+        const totalS = vfRes.timings_s?.["total"];
+        const durTag = totalS !== undefined ? ` (${totalS}s)` : "";
+        if (vfRes.abstained) {
+          log(`  vf (${vfRes.field_name ?? vfRes.provider}): abstained (${vfRes.abstain_reason ?? "uncertain"}) — silent skip${durTag}`);
+        } else if (vfRes.injected && vfRes.critic_hint_text) {
+          vfHintText = vfRes.critic_hint_text;
+          log(`  vf (${vfRes.field_name ?? vfRes.provider}): injected read-only Top-${topNames.length} [${topNames.join(", ")}]${durTag}`);
+        } else {
+          log(`  vf (${vfRes.field_name ?? vfRes.provider}): clean (0 parts above fault threshold)${durTag}`);
+        }
+      }
+    }
+
     // ── 2. Critic. ────────────────────────────────────────────────────────
     const criticParts: CanonicalPart[] = [
       { kind: "text", text: buildDiagnoseLeadText(state, { fixerHasTools: false }) },
@@ -348,6 +403,9 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     for (const v of state.latestViews) {
       criticParts.push({ kind: "text", text: `${v.label}:` });
       criticParts.push({ kind: "image", data: readFileSync(v.path).toString("base64"), mimeType: "image/png" });
+    }
+    if (vfHintText) {
+      criticParts.push({ kind: "text", text: vfHintText });
     }
     criticParts.push({
       kind: "text",
@@ -374,6 +432,7 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
     summary = summaryLine.replace(/^\s*summary:\s*/i, "").trim();
     state.diagnosisHistory.push({ cycle, summary, raw: diagnosis });
     log(`  critic: ${summary.slice(0, 160)}`);
+    emit("refine.critic.finished", { cycle, hasHigh: hasHighIssue(diagnosis), summary: summary.slice(0, 240) });
 
     if (!hasHighIssue(diagnosis)) {
       log(`  no HIGH issues remain — finishing`);
@@ -468,6 +527,7 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
           repeatedRejection = true;
         }
         repairNote = why;
+        emit("refine.patch.rejected", { cycle, attempt, reason: why.slice(0, 240) });
         try {
           writeFileSync(join(stepDir, `patch_rejected_${attempt}.txt`), why, "utf8");
         } catch { /* non-fatal */ }
@@ -552,6 +612,10 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
         reason: parsed.reason, attempt,
         facets: { before: facetsBefore, after: facetsAfter },
       }, null, 2), "utf8");
+      emit("refine.patch.accepted", {
+        cycle, attempt, touched: applied.touched,
+        facetsBefore, facetsAfter,
+      });
       log(`  [patch ${attempt}] ACCEPTED — ${applied.touched.join(", ")}`);
       if (parsed.reason) log(`      reason: ${parsed.reason.replace(/^reason:\s*/i, "").slice(0, 200)}`);
       break;
@@ -590,6 +654,7 @@ export async function runDirectRefine(opts: RefineOpts): Promise<RefineResult> {
   log(`  refine cycles:  ${accepted} accepted / ${maxCycles} budget`);
   log(`  LLM calls:      ${llmCalls}`);
   log(`  outputs:        ${writeResult.scadPath}`);
+  emit("refine.finished", { verdict, accepted, llmCalls });
 
   return {
     ok: verdict === "ok",

@@ -59,6 +59,15 @@ def run_identity(
     if method_name == "procedura":
         ident["procedura_flags"] = list(options.get("procedura_flags", ["--no-motion"]))
         ident["strict_procedura"] = bool(options.get("strict_procedura", False))
+        if options.get("vf_provider"):
+            ident["vf_provider"] = str(options["vf_provider"])
+            ident["vf_target_manifest"] = (
+                str(Path(options["vf_target_manifest"]).expanduser().resolve())
+                if options.get("vf_target_manifest")
+                else None
+            )
+        if options.get("seed_draft_dir"):
+            ident["seed_draft_dir"] = str(Path(options["seed_draft_dir"]).expanduser().resolve())
     elif method_name == "blender-python":
         ident["iterations"] = int(options.get("iterations", 3))
         ident["max_render_retries"] = int(options.get("max_render_retries", 3))
@@ -314,6 +323,18 @@ def main(argv: list[str] | None = None) -> int:
                         help="workflow new flag (default: --no-motion)")
     parser.add_argument("--strict-procedura", action="store_true",
                         help="treat Procedura done_with_limitations as failure")
+    parser.add_argument("--vf-provider", default=None,
+                        help="opt-in read-only VF provider for Procedura Direct Refine (e.g. v739_x, oracle_mesh)")
+    parser.add_argument("--vf-target-manifest", default=None,
+                        help="manifest JSON mapping benchmark instance IDs to curve739 names")
+    parser.add_argument("--vf-python", default=None,
+                        help="Python executable override for VF subprocess (default: mvs env for v739_x)")
+    parser.add_argument("--vf-device", default=None,
+                        help="Device override for VF provider (auto, cuda:N, cpu)")
+    parser.add_argument("--seed-draft-dir", type=Path, default=None,
+                        help="seed frozen Phase 1 draft.scad from an existing bench method output dir for paired Refine A/B")
+    parser.add_argument("--export-viz", action="store_true",
+                        help="export output/timeline_3d.html via viz/ after each completed Procedura case")
     parser.add_argument("--num-parallel", "--workers", dest="num_parallel",
                         type=int, default=1)
     parser.add_argument("--force", action="store_true")
@@ -344,6 +365,18 @@ def main(argv: list[str] | None = None) -> int:
         options["procedura_flags"] = args.procedura_flag
     if args.strict_procedura:
         options["strict_procedura"] = True
+    if args.vf_provider:
+        options["vf_provider"] = args.vf_provider
+    if args.vf_target_manifest:
+        options["vf_target_manifest"] = str(Path(args.vf_target_manifest).expanduser().resolve())
+    if args.vf_python:
+        options["vf_python"] = args.vf_python
+    if args.vf_device:
+        options["vf_device"] = args.vf_device
+    if args.seed_draft_dir is not None:
+        options["seed_draft_dir"] = str(args.seed_draft_dir.expanduser().resolve())
+    if args.export_viz:
+        options["export_viz"] = True
 
     if args.dry_run:
         method = load_method(args.method)

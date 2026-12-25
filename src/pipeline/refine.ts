@@ -56,6 +56,7 @@ import { publishMesh } from "../mesh/normalize.ts";
 import { loadSTL } from "../mesh/stl.ts";
 import { analyzeConnectivity, summarizeConnectivity } from "../mesh/connectivity.ts";
 import { renderAOViews } from "../render/ao.ts";
+import type { VfDiagnoseConfig } from "../vf/diagnose.ts";
 
 const REFINE_PROMPT_PATH = fileURLToPath(new URL("./refine-prompt.md", import.meta.url));
 
@@ -95,6 +96,9 @@ export interface RefineOpts {
   /** Nest per-run debug artifacts (renders, compiles, refine-steps) under
    * `<outputDir>/<artifactsSubdir>/` instead of at the root. */
   artifactsSubdir?: string;
+  /** Optional read-only VF 3D diagnosis configuration (opt-in, default off).
+   *  Injects read-only Top-K part hints into the Direct Refine Critic only. */
+  vf?: VfDiagnoseConfig;
 }
 
 export interface RefineResult {

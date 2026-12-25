@@ -610,6 +610,15 @@ class BenchHardeningRegressionTests(unittest.TestCase):
         self.assertNotIn("BowlFactory", prompt)
         self.assertIn("bench_case", prompt)
 
+    def test_vf_and_seed_draft_separate_run_identity(self):
+        base = bench_run.run_identity("procedura", "Single-view", "wo_texture", {"cli": "codex", "model": "gpt-6.2-astra"})
+        vf_id = bench_run.run_identity(
+            "procedura", "Single-view", "wo_texture",
+            {"cli": "codex", "model": "gpt-6.2-astra", "vf_provider": "v739_x", "seed_draft_dir": "/tmp/base"},
+        )
+        self.assertNotEqual(base, vf_id)
+        self.assertEqual(vf_id["vf_provider"], "v739_x")
+
 
 if __name__ == "__main__":
     unittest.main()

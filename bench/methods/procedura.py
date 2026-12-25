@@ -38,7 +38,7 @@ from ..common import (
 from .base import CaseResult, Method
 
 COPY_ENTRIES = (
-    "src", "prompts", "lib", "vendor", "scripts", "mcp", "docs", "assets",
+    "src", "prompts", "lib", "vendor", "scripts", "mcp", "vf", "docs", "assets",
     "package.json", "bun.lock", "bunfig.toml", "tsconfig.json",
     "AGENTS.md", "CLAUDE.md", "README.md", "LICENSE",
 )
@@ -314,6 +314,29 @@ class ProceduraMethod(Method):
             "--model", model_meta,
             *flags,
         ]
+        vf_provider = options.get("vf_provider")
+        if vf_provider:
+            instance_name = str(manifest.get("instance") or case_dir.name)
+            vf_target = instance_name
+            vf_manifest = options.get("vf_target_manifest")
+            new_command += ["--vf-provider", str(vf_provider), "--vf-target", vf_target]
+            if vf_manifest:
+                new_command += ["--vf-manifest", str(Path(vf_manifest).expanduser().resolve())]
+            if options.get("vf_python"):
+                new_command += ["--vf-python", str(options["vf_python"])]
+            if options.get("vf_device"):
+                new_command += ["--vf-device", str(options["vf_device"])]
+        seed_draft_dir = options.get("seed_draft_dir")
+        if seed_draft_dir:
+            instance_name = str(manifest.get("instance") or case_dir.name)
+            seed_base = Path(seed_draft_dir).expanduser().resolve()
+            cand_seed = seed_base / instance_name / "work/procedura/outputs/mcp/bench_case"
+            if not cand_seed.is_dir():
+                cand_seed = seed_base / instance_name
+            if not (cand_seed / "draft.scad").is_file():
+                result.error = f"--seed-draft-dir missing frozen draft for {instance_name}: {cand_seed}"
+                return result
+            new_command += ["--seed-draft-from", str(cand_seed)]
         created = subprocess.run(
             new_command, cwd=workspace, env=env,
             capture_output=True, text=True, timeout=300,
@@ -504,6 +527,16 @@ class ProceduraMethod(Method):
             result.status = "no_deliverable"
             result.error = "Procedura verified completion but produced no convertible mesh deliverable"
             return result
+
+        if options.get("export_viz"):
+            try:
+                from viz import export_timeline_html
+
+                viz_out = case_dir / "output/timeline_3d.html"
+                export_timeline_html(run_dir, viz_out)
+                result.artifacts["viz_html"] = str(viz_out)
+            except Exception as exc:
+                result.log.append(f"viz export warning: {exc}")
 
         result.status = "ok"
         return result

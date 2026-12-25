@@ -35,6 +35,7 @@ import { runPaint, type PaintResult } from "./paint.ts";
 import { runMotionExport, type MotionExportResult } from "./motion.ts";
 import type { MotionCollisionApproximation } from "../motion/types.ts";
 import { renderAOViews } from "../render/ao.ts";
+import type { VfDiagnoseConfig } from "../vf/diagnose.ts";
 
 export interface RunProceduraOpts {
   /** Free-text prompt. Required unless artifacts already exist in outputDir. */
@@ -152,6 +153,8 @@ export interface RunProceduraOpts {
   /** One extra LLM refine round fed with the Isaac validation report when
    *  validation flags issues. Default true. */
   motionSimRefine?: boolean;
+  /** Optional read-only VF 3D diagnosis configuration for Direct Refine Critic. */
+  vf?: VfDiagnoseConfig;
   signal?: AbortSignal;
 }
 
@@ -346,6 +349,7 @@ export async function runProcedura(opts: RunProceduraOpts): Promise<RunProcedura
         outputDir: outDir,
         ...(opts.agentModel !== undefined ? { model: opts.agentModel } : {}),
         ...(opts.maxSteps !== undefined ? { maxSteps: opts.maxSteps } : {}),
+        ...(opts.vf !== undefined ? { vf: opts.vf } : {}),
         exportStl,
         ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
         trajectorySink: writer.sink,

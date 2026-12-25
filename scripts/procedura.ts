@@ -50,6 +50,12 @@ interface Args {
   motionUrdf?: boolean;
   motionValidate?: boolean;
   motionSimRefine?: boolean;
+  vfProvider?: string;
+  vfTarget?: string;
+  vfPython?: string;
+  vfDevice?: string;
+  vfMaxVram?: number;
+  vfManifest?: string;
   /** Run on local disk and sync at the end. Default "auto": on for a network output dir. */
   staging?: "auto" | "always" | "off";
 }
@@ -105,6 +111,12 @@ function parseArgs(argv: string[]): Args {
     if (a === "--motion-urdf")                { args.motion = true; args.motionUrdf = true; continue; }
     if (a === "--motion-no-validate")         { args.motion = true; args.motionValidate = false; continue; }
     if (a === "--motion-no-sim-refine")       { args.motion = true; args.motionSimRefine = false; continue; }
+    if (a === "--vf-provider")                { args.vfProvider = argv[++i]!; continue; }
+    if (a === "--vf-target")                  { args.vfTarget = argv[++i]!; continue; }
+    if (a === "--vf-python")                  { args.vfPython = argv[++i]!; continue; }
+    if (a === "--vf-device")                  { args.vfDevice = argv[++i]!; continue; }
+    if (a === "--vf-max-vram")                { args.vfMaxVram = Number(argv[++i]!); continue; }
+    if (a === "--vf-manifest")                { args.vfManifest = argv[++i]!; continue; }
     if (a === "-h" || a === "--help")         { printHelpAndExit(); }
     console.error(`unknown flag: ${a}`);
     process.exit(2);
@@ -129,6 +141,10 @@ function parseArgs(argv: string[]): Args {
   }
   if (args.contextRenders && !args.incremental) {
     console.error(`--3d-feedback requires the part-by-part draft: there are no intermediate builds to render in a one-shot draft`);
+    process.exit(2);
+  }
+  if ((args.vfProvider && !args.vfTarget) || (!args.vfProvider && args.vfTarget)) {
+    console.error(`--vf-provider and --vf-target must be supplied together`);
     process.exit(2);
   }
   // No reference, and no way to make one. Rather than refuse, run text-only —
@@ -336,6 +352,16 @@ try {
   exportStl: args.exportStl,
   paint: args.paint,
   motion: args.motion,
+  ...(args.vfProvider && args.vfTarget ? {
+    vf: {
+      provider: args.vfProvider,
+      target: args.vfTarget,
+      ...(args.vfPython !== undefined ? { python: args.vfPython } : {}),
+      ...(args.vfDevice !== undefined ? { device: args.vfDevice } : {}),
+      ...(args.vfMaxVram !== undefined ? { maxVramGib: args.vfMaxVram } : {}),
+      ...(args.vfManifest !== undefined ? { manifestPath: args.vfManifest } : {}),
+    },
+  } : {}),
     redo: args.redo,
   });
 } catch (e) {
@@ -349,6 +375,7 @@ console.log("\n" + report(`stage breakdown`, [
   ["LLM — draft gen", "llm.generate", 0],
   ["LLM — refine critic", "llm.critic", 0],
   ["LLM — refine patch", "llm.patch", 0],
+  ["VF — 3D diagnosis", "vf.diagnose", 0],
   ["OpenSCAD total", "openscad.total", 0],
   ["  colour split", "openscad.split", 1],
   // NOT the --assembly feature: this is the whole-model compile every part

@@ -172,6 +172,8 @@ def validate_inputs(run):
         fail("Run brief changed; create a new run for a new request.")
     if spec.get("image_sha256") and sha(run / "image.png") != spec["image_sha256"]:
         fail("Reference image changed since it was locked.")
+    if spec.get("seed_draft_sha256") and (not (run / "draft.scad").is_file() or sha(run / "draft.scad") != spec["seed_draft_sha256"]):
+        fail("Seeded draft.scad changed since it was locked.")
     if spec["profile"] != read(PROFILE) or not valid_model(spec["model"]) or spec["reasoning_effort"] != spec["profile"]["reasoning_effort"]:
         fail("Run profile/model does not match the fixed profile.")
     if spec["text_only"] and (run / "image.png").exists():
@@ -233,6 +235,22 @@ def new(a):
         options["paint"] = False
     if a.no_assembly:
         options["assembly"] = False
+    if a.vf_provider or a.vf_target:
+        if not (a.vf_provider and a.vf_target):
+            fail("--vf-provider and --vf-target must be provided together.")
+        vf_cfg = {"provider": a.vf_provider, "target": a.vf_target}
+        if a.vf_python:
+            vf_cfg["python"] = a.vf_python
+        if a.vf_device:
+            vf_cfg["device"] = a.vf_device
+        if a.vf_manifest:
+            vf_cfg["manifestPath"] = a.vf_manifest
+        options["vf"] = vf_cfg
+    seed_src = Path(a.seed_draft_from).expanduser().resolve() if a.seed_draft_from else None
+    if seed_src is not None:
+        for req_name in ("draft.scad", "draft.obj", "plan.json", "parts_summary.json"):
+            if not (seed_src / req_name).is_file():
+                fail(f"--seed-draft-from missing required draft file: {seed_src / req_name}")
     (run / ".cx").mkdir(parents=True)
     (run / "brief.md").write_text(brief)
     spec = {"schema": 2, "name": a.name, "profile": profile, "options": options,
@@ -242,6 +260,21 @@ def new(a):
     if a.ref:
         shutil.copyfile(a.ref, run / "image.png")
         spec["image_sha256"] = sha(run / "image.png")
+    if seed_src is not None:
+        for fname in ("draft.scad", "draft.obj", "draft.stl", "plan.json", "parts_summary.json",
+                      "plan_response.txt", "plan_review_01.txt", "assembly_incremental.json",
+                      "motion_incremental.json", "response.txt", "effective_text.txt", "prompt.txt"):
+            sp = seed_src / fname
+            if sp.is_file():
+                shutil.copy2(sp, run / fname)
+        if not (run / "effective_text.txt").is_file() and not (run / "prompt.txt").is_file():
+            (run / "prompt.txt").write_text(brief)
+        for dname in ("_parts", "_draft_build"):
+            sd = seed_src / dname
+            if sd.is_dir():
+                shutil.copytree(sd, run / dname)
+        spec["seed_draft_sha256"] = sha(run / "draft.scad")
+        write(run / ".cx/checkpoint.json", output_hashes(run))
     prompt = (ROOT / "prompts/image_prompt.md").read_text().replace("{text}", brief.strip())
     (run / ".cx/reference_prompt.txt").write_text(prompt)
     save_inputs(run, spec)
@@ -576,6 +609,12 @@ def main(argv=None):
     n.add_argument("--model", help="Record the outer session's model; does not change or launch a model")
     for flag in ("text-only", "no-motion", "no-paint", "no-assembly"):
         n.add_argument("--" + flag, action="store_true")
+    n.add_argument("--vf-provider", default=None, help="Optional read-only VF provider (e.g. v739_x, oracle_mesh)")
+    n.add_argument("--vf-target", default=None, help="Target ID or mesh path for VF provider")
+    n.add_argument("--vf-python", default=None, help="Python executable override for VF subprocess")
+    n.add_argument("--vf-device", default=None, help="Device override for VF provider (auto, cuda:N, cpu)")
+    n.add_argument("--vf-manifest", default=None, help="Manifest JSON mapping short_id -> curve739_name")
+    n.add_argument("--seed-draft-from", default=None, help="Seed frozen Phase 1 draft artifacts from a completed run dir for paired Refine A/B")
     n.set_defaults(func=new)
     s = sub.add_parser("status"); s.add_argument("--log", action="store_true"); s.set_defaults(func=status)
     w = sub.add_parser("wait", help="Wait on the existing worker, then print concise status")
