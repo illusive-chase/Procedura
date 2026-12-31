@@ -181,6 +181,7 @@ def blind_sim3_align(
     irls_steps: int = 25,
     top_k_refine: int = 6,
     seed: int = 42,
+    keep_poses: bool = False,
 ) -> dict:
     """Fully blind Sim(3) registration using only field queries + multi-start abstention."""
     rng = np.random.default_rng(seed)
@@ -308,7 +309,7 @@ def blind_sim3_align(
     poor_fit = (best["fwd_raw"] > sat_ceiling) or (len(sinks) < 32 and best["fwd_raw"] > 0.6 * field.truncation)
     abstained = bool(ambiguous_conflict or poor_fit)
 
-    return {
+    result = {
         "s": best["s"],
         "R": best["R"].tolist(),
         "t": best["t"].tolist(),
@@ -323,6 +324,12 @@ def blind_sim3_align(
         "abstained": abstained,
         "top_scores": [round(r["score"], 6) for r in refined[:4]],
     }
+    if keep_poses:
+        result["poses"] = [
+            (r["s"], r["R"], r["t"]) for r in refined
+            if r["score"] - best["score"] <= score_tol
+        ]
+    return result
 
 
 def score_parts_with_field(

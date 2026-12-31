@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from bench import cli, common, compare, dataset, grade, run as bench_run  # noqa: E402
-from bench.methods import base, blender_python, procedura  # noqa: E402
+from bench.methods import base, blender_python, plain_codex, procedura  # noqa: E402
 
 
 class UsageNormalizationTests(unittest.TestCase):
@@ -625,6 +625,180 @@ class BenchHardeningRegressionTests(unittest.TestCase):
         self.assertEqual(vf_id["vf_provider"], "v739_x")
         self.assertNotIn("vf_dual_confirm", vf_id)
         self.assertTrue(vf_dual_id["vf_dual_confirm"])
+
+
+class PlainCodexBaselineTests(unittest.TestCase):
+    def test_load_method_and_run_identity(self):
+        m = base.load_method("plain-codex")
+        self.assertEqual(m.name, "plain-codex")
+        self.assertEqual(m.settings, ("Single-view", "Multi-view"))
+        id_iso = bench_run.run_identity("plain-codex", "Single-view", "w_texture", {"cli": "codex", "model": "m"})
+        id_noiso = bench_run.run_identity(
+            "plain-codex", "Single-view", "w_texture",
+            {"cli": "codex", "model": "m", "isolate_mounts": False},
+        )
+        self.assertEqual(id_iso["isolation"], "mount_mask_v1")
+        self.assertEqual(id_noiso["isolation"], "none")
+        self.assertNotEqual(id_iso, id_noiso)
+
+    def test_prompt_texture_modes_and_no_instance_leak(self):
+        p_tex = plain_codex.build_plain_codex_prompt(
+            "Reconstruct the 3D object.",
+            ["inputs/reference/Image_005.png"],
+            texture_renders=True,
+            blender_bin="/opt/blender",
+            python_bin="/opt/python",
+        )
+        p_geo = plain_codex.build_plain_codex_prompt(
+            "Reconstruct the 3D object.",
+            ["inputs/reference/Image_005.png", "inputs/reference/Image_015.png"],
+            texture_renders=False,
+            blender_bin="/opt/blender",
+            python_bin="/opt/python",
+        )
+        self.assertIn("glTF 2.0", p_tex)
+        self.assertIn("surface appearance", p_tex)
+        self.assertIn("wo_texture", p_geo)
+        self.assertIn("Image_015.png", p_geo)
+
+    def test_mount_mask_real_unshare_blocks_secret_dir(self):
+        import shutil
+        import subprocess
+        if not shutil.which("unshare"):
+            self.skipTest("unshare not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            secret = root / "gt_secret"
+            secret.mkdir()
+            (secret / "BowlFactory.glb").write_text("SECRET_GT")
+            ws = root / "ws"
+            ws.mkdir()
+            (ws / "ref.png").write_text("REF_OK")
+
+            cmd = cli.wrap_command_with_mount_mask(
+                [sys.executable, "-c",
+                 "import os, sys; "
+                 "assert not os.path.exists(sys.argv[1]), 'GT leaked!'; "
+                 "assert os.path.exists(sys.argv[2]), 'workspace missing!'; "
+                 "print('ISOLATED_OK')",
+                 str(secret / "BowlFactory.glb"),
+                 str(ws / "ref.png")],
+                [secret],
+            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            if proc.returncode != 0 and "Operation not permitted" in proc.stderr:
+                self.skipTest("user namespaces disallowed in this environment")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("ISOLATED_OK", proc.stdout)
+            # Host file must remain completely untouched.
+            self.assertEqual((secret / "BowlFactory.glb").read_text(), "SECRET_GT")
+
+    def test_collect_mask_paths_never_masks_workspace_ancestor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            ws = root / "ws"
+            ws.mkdir()
+            other = root / "gt_data"
+            other.mkdir()
+            masked = plain_codex.collect_mask_paths(
+                data_root=other,
+                output_dir=root,  # ancestor of ws -> must NOT be masked
+                workspace_paths=(ws,),
+            )
+            self.assertIn(other, masked)
+            self.assertNotIn(root, masked)
+
+    def test_rollout_audit_detects_clean_and_suspicious_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_dir = Path(tmp)
+            rollout = log_dir / "codex_rollout_1.jsonl"
+            clean_events = [
+                {"type": "response_item", "payload": {
+                    "type": "function_call", "name": "exec",
+                    "arguments": '{"cmd": "blender --background -P model.py"}',
+                }},
+            ]
+            rollout.write_text("\n".join(json.dumps(e) for e in clean_events) + "\n")
+            rep = plain_codex.audit_codex_rollouts(
+                log_dir, instance_name="AgaveMonocotFactory", masked_paths=[Path("/fake/bench/data")],
+            )
+            self.assertTrue(rep["clean"])
+            self.assertEqual(rep["total_tool_calls"], 1)
+
+            dirty_events = clean_events + [
+                {"type": "response_item", "payload": {
+                    "type": "function_call", "name": "exec",
+                    "arguments": '{"cmd": "ls /home/user/Procedura/bench/data"}',
+                }},
+            ]
+            rollout.write_text("\n".join(json.dumps(e) for e in dirty_events) + "\n")
+            rep2 = plain_codex.audit_codex_rollouts(
+                log_dir, instance_name="AgaveMonocotFactory", masked_paths=[Path("/fake/bench/data")],
+            )
+            self.assertFalse(rep2["clean"])
+            self.assertEqual(len(rep2["suspicious_hits"]), 1)
+
+    def test_plain_codex_run_case_repair_turn_and_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_root = root / "data"
+            base_dir = data_root / "AgaveMonocotFactory"
+            (base_dir / "color_renders").mkdir(parents=True)
+            (base_dir / "color_renders" / "Image_005.png").write_bytes(b"PNG")
+            out_dir = root / "out"
+            cdir = bench_run.case_dir(out_dir, "Single-view", "plain-codex", "AgaveMonocotFactory")
+            manifest = dataset.prepare_case(data_root, "AgaveMonocotFactory", "Single-view", cdir)
+
+            calls: list[dict] = []
+
+            def fake_run_cli(cli_name, prompt_file, cwd, **kwargs):
+                calls.append({"cli": cli_name, "cwd": cwd, "resume": kwargs.get("resume"),
+                              "state_dir": kwargs.get("state_dir"), "mask_paths": kwargs.get("mask_paths")})
+                # Workspace & CODEX_HOME paths must never leak the instance name.
+                self.assertNotIn("AgaveMonocotFactory", str(cwd))
+                self.assertNotIn("AgaveMonocotFactory", str(kwargs.get("state_dir")))
+                self.assertIn(data_root.resolve(), kwargs.get("mask_paths") or [])
+                if len(calls) == 1:
+                    # First turn forgets to export output/model.glb -> triggers repair turn.
+                    (cwd / "output" / "model.py").write_text("import bpy\n")
+                else:
+                    (cwd / "output" / "model.glb").write_bytes(b"FAKE_GLB")
+                return cli.CliRun(
+                    cli="codex", command=["codex"], cwd=cwd, returncode=0,
+                    timed_out=False, elapsed_s=5.0, stdout="", stderr="",
+                    session_id="thread-123",
+                    usage={
+                        "schema": 1, "cli": "codex", "agent_seconds": 5.0,
+                        "attempt_count": 1, "api_calls": 3, "session_id": "thread-123",
+                        "tokens": {"input": 100, "input_cached": 50, "cache_write": 0,
+                                   "output": 20, "reasoning": 5, "total": 120},
+                    },
+                )
+
+            method = plain_codex.PlainCodexMethod({
+                "cli": "codex",
+                "model": "ttsw-codex-gpt-6.3-astra",
+                "effort": "high",
+                "blender": sys.executable,
+                "agent_python": sys.executable,
+                "_data_root": data_root,
+                "_output_dir": out_dir,
+            })
+            with mock.patch("bench.methods.plain_codex.run_cli", side_effect=fake_run_cli), \
+                    mock.patch("bench.methods.plain_codex.resolve_blender", return_value=sys.executable), \
+                    mock.patch("bench.methods.plain_codex.resolve_agent_python", return_value=sys.executable), \
+                    mock.patch("bench.methods.plain_codex._verify_glb", return_value={"ok": True, "verts": 8, "faces": 12}):
+                res = method.run_case(cdir, manifest)
+
+            self.assertEqual(res.status, "ok")
+            self.assertEqual(len(calls), 2)
+            self.assertIsNone(calls[0]["resume"])
+            self.assertEqual(calls[1]["resume"], "thread-123")
+            self.assertEqual(res.usage["api_calls"], 6)
+            self.assertTrue((cdir / "output" / "model.glb").is_file())
+            self.assertTrue((cdir / "output" / "model.py").is_file())
+            self.assertTrue((cdir / "work" / "isolation_audit.json").is_file())
+            self.assertTrue((cdir / "work" / "agent_ws" / "output" / "model.py").is_file())
 
 
 if __name__ == "__main__":

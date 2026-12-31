@@ -29,7 +29,8 @@ bench/
 ├── methods/
 │   ├── base.py              # Method 基类与状态诚实记录（不将失败残留 mesh 覆写为 ok）
 │   ├── procedura.py         # Procedura method（Single-view）：独立 .procedura + mcp/setup.py + 多会话续接 + worker 回收 + finish 校验 + Z-up 转 GLB
-│   └── blender_python.py    # 3DHarnessBench 迭代视觉反馈基线（默认 --iterations 3，复用 vendored image_only / image_iterations）
+│   ├── blender_python.py    # 3DHarnessBench 迭代视觉反馈基线（默认 --iterations 3，禁用 shell，复用 vendored image_only / image_iterations）
+│   └── plain_codex.py       # 裸 Codex agentic 基线（自由 Blender Python + 多视角渲染自检 + Linux mount namespace 防 GT/兄弟输出泄题隔离）
 ├── tests/test_bench.py      # 单元测试（不联网、不调真实 CLI）
 └── third_party/harnessbench # vendor 自上游的 metrics/、渲染核心与 prompts/（Apache-2.0）
 ```
@@ -44,9 +45,13 @@ python3 -m bench.dataset fetch --instances BowlFactory
 python3 -m bench.run --method procedura --setting Single-view \
   --instances BowlFactory --cli codex --model ttsw-codex-gpt-6.2-astra --effort high
 
-# 3) 用同一 CLI + 模型运行 Blender-Python 迭代基线（默认 --iterations 3）
+# 3) 用同一 CLI + 模型运行 Blender-Python 迭代基线（默认 --iterations 3，非 agentic）
 python3 -m bench.run --method blender-python --setting Single-view \
   --instances BowlFactory --cli codex --model ttsw-codex-gpt-6.2-astra --effort high
+
+# 3b) 用同一 CLI + 模型运行 Plain-Codex 自由 agentic 基线（带 mount-namespace 防泄题隔离）
+python3 -m bench.run --method plain-codex --setting Single-view \
+  --instances BowlFactory --cli codex --model ttsw-codex-gpt-6.3-astra --effort high
 
 # 4) 统一评分（无论当前激活哪个 conda 环境，均严格使用 --metrics-python）
 python3 -m bench.grade --method procedura --setting Single-view \

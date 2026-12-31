@@ -104,7 +104,12 @@ def load_method(name: str) -> Method:
     if name == "blender-python":
         module = importlib.import_module("bench.methods.blender_python")
         return module.BlenderPythonMethod()
-    raise SystemExit(f"Unknown method: {name}. Known: procedura, blender-python")
+    if name == "plain-codex":
+        module = importlib.import_module("bench.methods.plain_codex")
+        return module.PlainCodexMethod()
+    raise SystemExit(
+        f"Unknown method: {name}. Known: procedura, blender-python, plain-codex"
+    )
 
 
 def copy_deliverable(source: Path, output_dir: Path) -> Path:

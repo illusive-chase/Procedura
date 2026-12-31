@@ -676,6 +676,47 @@ def _find_codex_rollouts(codex_home: Path, thread_id: str | None) -> list[Path]:
     return []
 
 
+def wrap_command_with_mount_mask(
+    command: list[str],
+    mask_paths: list[Path] | tuple[Path, ...],
+) -> list[str]:
+    """Run `command` inside an unprivileged Linux mount namespace masking paths.
+
+    Each existing directory in `mask_paths` is overlaid with an empty read-only
+    tmpfs inside the child mount namespace so an agent with shell access cannot
+    inspect ground-truth datasets or sibling benchmark outputs on the host.
+    """
+    existing: list[str] = []
+    seen: set[str] = set()
+    for raw in mask_paths:
+        resolved = Path(raw).expanduser().resolve()
+        s = str(resolved)
+        if s not in seen and resolved.is_dir():
+            seen.add(s)
+            existing.append(s)
+    if not existing:
+        return list(command)
+    unshare_bin = shutil.which("unshare")
+    if not unshare_bin:
+        raise RuntimeError(
+            "Mount-namespace isolation requested (mask_paths) but `unshare` "
+            "was not found on PATH."
+        )
+    helper = (
+        "set -e\n"
+        "mount --make-rslave / 2>/dev/null || true\n"
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--" ]; then shift; break; fi\n'
+        '  if [ -d "$1" ]; then\n'
+        '    mount -t tmpfs -o size=1M,ro tmpfs "$1"\n'
+        "  fi\n"
+        "  shift\n"
+        "done\n"
+        'exec "$@"\n'
+    )
+    return [unshare_bin, "-rm", "/bin/bash", "-c", helper, "bench_mount_mask", *existing, "--", *command]
+
+
 def run_cli(
     cli: str,
     prompt_file: Path,
@@ -696,6 +737,7 @@ def run_cli(
     bypass_hook_trust: bool = False,
     cli_args: list[str] | None = None,
     env_extra: dict[str, str] | None = None,
+    mask_paths: list[Path] | tuple[Path, ...] | None = None,
 ) -> CliRun:
     """Execute one headless CLI turn with process-group reaping and full accounting."""
     if cli not in SUPPORTED_CLIS:
@@ -757,6 +799,10 @@ def run_cli(
             cli_args=cli_args,
         )
         command[0] = executable
+        exec_command = (
+            wrap_command_with_mount_mask(command, mask_paths)
+            if mask_paths else command
+        )
 
         stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"_{uuid.uuid4().hex[:6]}"
         if log_dir is not None:
@@ -773,7 +819,7 @@ def run_cli(
         with stdout_path.open("w", encoding="utf-8") as out_f, \
                 stderr_path.open("w", encoding="utf-8") as err_f:
             proc = subprocess.Popen(
-                command,
+                exec_command,
                 cwd=str(cwd),
                 env=env,
                 stdin=subprocess.PIPE,

@@ -73,6 +73,10 @@ def run_identity(
     elif method_name == "blender-python":
         ident["iterations"] = int(options.get("iterations", 3))
         ident["max_render_retries"] = int(options.get("max_render_retries", 3))
+    elif method_name == "plain-codex":
+        ident["isolation"] = (
+            "mount_mask_v1" if options.get("isolate_mounts", True) else "none"
+        )
     return ident
 
 
@@ -168,6 +172,8 @@ def _run_one_case(
     )
     method = load_method(method_name)
     method.options = dict(options)
+    method.options["_data_root"] = data_root
+    method.options["_output_dir"] = output_dir
     try:
         result = method.run_case(directory, manifest)
     except BackendLimitError as exc:
@@ -291,7 +297,7 @@ def run_cases(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--method", required=True,
-                        help="method name (procedura, blender-python)")
+                        help="method name (procedura, blender-python, plain-codex)")
     parser.add_argument("--setting", default="Single-view",
                         choices=("Single-view", "Multi-view"))
     parser.add_argument("--texture-mode", default="w_texture",
@@ -311,6 +317,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="extra CLI flag passed through to the coding-plan CLI")
     parser.add_argument("--blender", default=None,
                         help="Blender executable path override")
+    parser.add_argument("--agent-python", default=None,
+                        help="Python executable override for plain-codex helper scripts")
+    parser.add_argument("--no-mount-isolation", action="store_true",
+                        help="disable Linux mount-namespace GT masking for plain-codex (debugging only)")
+    parser.add_argument("--max-repair-turns", type=int, default=None,
+                        help="max repair resume turns for plain-codex when output/model.glb fails validation (default 1)")
     parser.add_argument("--timeout", type=int, default=None,
                         help="seconds per CLI turn")
     parser.add_argument("--overall-timeout", type=int, default=None,
@@ -355,6 +367,12 @@ def main(argv: list[str] | None = None) -> int:
         options["effort"] = args.effort
     if args.blender:
         options["blender"] = args.blender
+    if args.agent_python:
+        options["agent_python"] = args.agent_python
+    if args.no_mount_isolation:
+        options["isolate_mounts"] = False
+    if args.max_repair_turns is not None:
+        options["max_repair_turns"] = args.max_repair_turns
     if args.timeout is not None:
         options["timeout"] = args.timeout
     if args.overall_timeout is not None:
